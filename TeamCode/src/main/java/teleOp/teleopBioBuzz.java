@@ -123,8 +123,8 @@ public class teleopBioBuzz extends LinearOpMode {
         turela.init();
         shooter.init();
 
-        turela.targetx = 10.673684210526316;
-        turela.targety = 127.44210526315788;
+        turela.targetx = 84;
+        turela.targety = 76;
 
         // ===== INIT LOOP =====
         while (!isStarted() && !isStopRequested()) {
@@ -308,6 +308,7 @@ public class teleopBioBuzz extends LinearOpMode {
 
             // ===== BURST SHOOTING =====
             if (gamepad1.rightBumperWasPressed()) {
+                intake.shoot();
                 shooter.beginShootingBurst();
                 burstStartMs = System.currentTimeMillis();
                 lastShotMs = burstStartMs;
@@ -326,7 +327,7 @@ public class teleopBioBuzz extends LinearOpMode {
             }
 
             if (gamepad1.rightBumperWasReleased()) {
-
+                intake.afterShoot();
             }
 
             // ===== TELEMETRY =====

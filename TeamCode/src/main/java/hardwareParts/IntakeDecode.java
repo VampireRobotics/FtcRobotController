@@ -101,9 +101,17 @@ public class IntakeDecode {
         motorIntake.setPower(-1);
     }
 
-    public void Shoot() {
+    public void shoot() {
         setIntakeRPM(4000);
-        pinionLeft.setPosition(0.5);
+        stopper.setPosition(1);
+        pinionLeft.setPosition(1);
+        pinionRight.setPosition(1);
+    }
+
+    public void afterShoot() {
+        setIntakeRPM(0);
+        stopper.setPosition(0);
+        pinionLeft.setPosition(0);
         pinionRight.setPosition(0);
     }
 }
