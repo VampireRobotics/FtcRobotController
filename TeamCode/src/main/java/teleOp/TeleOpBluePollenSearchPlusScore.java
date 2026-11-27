@@ -10,7 +10,7 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
 import hardwareParts.CalculateTargetPower;
 import hardwareParts.CalculateTargetRPM;
-import hardwareParts.IntakeBioBuzz;
+import hardwareParts.IntakeBiobuzz;
 import hardwareParts.Sasiu;
 import hardwareParts.ShooterPSV;
 import hardwareParts.TurelaServo;
@@ -28,7 +28,7 @@ import com.qualcomm.hardware.limelightvision.Limelight3A;
 public class TeleOpBluePollenSearchPlusScore extends LinearOpMode {
 
     public Sasiu sasiu;
-    public IntakeBioBuzz intake;
+    public IntakeBiobuzz intake;
     public ShooterPSV shooter;
 
     public turelaodometrieNew turela;
@@ -68,7 +68,7 @@ public class TeleOpBluePollenSearchPlusScore extends LinearOpMode {
 
         // ===== Hardware init =====
         sasiu    = new Sasiu(hardwareMap, telemetry);
-        intake   = new IntakeBioBuzz(hardwareMap, telemetry);
+        intake   = new IntakeBiobuzz(hardwareMap, telemetry);
 
         calcPower = new CalculateTargetPower();
         calcRPM   = new CalculateTargetRPM();

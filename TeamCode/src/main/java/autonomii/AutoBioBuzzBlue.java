@@ -12,7 +12,7 @@ import static com.pedropathing.api.Paths.curve;
 import static com.pedropathing.api.Paths.line;
 
 import hardwareParts.CalculateTargetRPM;
-import hardwareParts.IntakeBioBuzz;
+import hardwareParts.IntakeBiobuzz;
 import hardwareParts.Sasiu;
 import hardwareParts.ShooterPSV;
 import hardwareParts.turelaodometrieNew;
@@ -27,7 +27,7 @@ public class AutoBioBuzzBlue extends OpMode {
 
     public PedroLocalization pedroLocalizationteleop;
 
-    public IntakeBioBuzz intake;
+    public IntakeBiobuzz intake;
     public ShooterPSV shooter;
     public CalculateTargetRPM calcRPM;
     private PedroLocalization localization;
@@ -230,7 +230,7 @@ public class AutoBioBuzzBlue extends OpMode {
 
         localization = new PedroLocalization(follower);
 
-        intake = new IntakeBioBuzz(hardwareMap, telemetry);
+        intake = new IntakeBiobuzz(hardwareMap, telemetry);
 
         calcRPM = new CalculateTargetRPM();
         shooter = new ShooterPSV(hardwareMap, telemetry, calcRPM);

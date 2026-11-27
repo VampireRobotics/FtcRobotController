@@ -15,7 +15,7 @@ import senzori.RGB_indicator;
 import senzori.SenzorCuloare;
 
 @Config
-public class IntakeBioBuzz {
+public class IntakeBiobuzz {
 
     private boolean lastHadBall = false;
 
@@ -28,10 +28,12 @@ public class IntakeBioBuzz {
     private final ElapsedTime fullBlinkTimer = new ElapsedTime();
     private boolean fullBlinkDone = false;
     public DcMotorEx motorIntake;
+    public DcMotorEx motorTransfer;
     public Telemetry telemetry;
     public Servo pinionLeft;
     public Servo pinionRight;
     public Servo stopper;
+    public Servo servoll;
     public SenzorCuloare senzorCuloare;
     public RGB_indicator RGB_indicator;
 
@@ -39,16 +41,18 @@ public class IntakeBioBuzz {
     public static final double GEAR_RATIO = 1;
 
     public static PIDFCoefficients intakePID = new PIDFCoefficients(0.01, 0.0001, 0.0, 60);
+    public static PIDFCoefficients transferPID = new PIDFCoefficients(0,0,0,0);
 
     FtcDashboard dashboard;
     Telemetry dashboardTelemetry;
 
     public double targetRPM = 0.0;
 
-    public IntakeBioBuzz(HardwareMap hardwaremap, Telemetry telemetry) {
+    public IntakeBiobuzz(HardwareMap hardwaremap, Telemetry telemetry) {
         this.telemetry = telemetry;
 
         motorIntake = hardwaremap.get(DcMotorEx.class, "motorIntake");
+        motorTransfer = hardwaremap.get(DcMotorEx.class,"motorTransfer");
         pinionLeft = hardwaremap.get(Servo.class,"pinionLeft");
         pinionRight = hardwaremap.get(Servo.class,"pinionRight");
         stopper = hardwaremap.get(Servo.class,"stopper");
@@ -60,8 +64,12 @@ public class IntakeBioBuzz {
         motorIntake.setMode(DcMotorEx.RunMode.STOP_AND_RESET_ENCODER);
         motorIntake.setMode(DcMotorEx.RunMode.RUN_USING_ENCODER);
         motorIntake.setZeroPowerBehavior(DcMotorEx.ZeroPowerBehavior.BRAKE);
-
         motorIntake.setPIDFCoefficients(DcMotorEx.RunMode.RUN_USING_ENCODER, intakePID);
+
+        motorTransfer.setMode(DcMotorEx.RunMode.STOP_AND_RESET_ENCODER);
+        motorTransfer.setMode(DcMotorEx.RunMode.RUN_USING_ENCODER);
+        motorTransfer.setZeroPowerBehavior(DcMotorEx.ZeroPowerBehavior.BRAKE);
+        motorTransfer.setPIDFCoefficients(DcMotorEx.RunMode.RUN_USING_ENCODER, transferPID);
 
         dashboard = FtcDashboard.getInstance();
         dashboardTelemetry = dashboard.getTelemetry();
@@ -79,11 +87,25 @@ public class IntakeBioBuzz {
         motorIntake.setVelocity(ticksPerSec);
     }
 
+    public void setTransferRPM(double rpmOut) {
+        targetRPM = rpmOut;
+        double rpmMotor = rpmOut / GEAR_RATIO;
+        double ticksPerSec = (rpmMotor / 60.0) * TICKS_PER_REV;
+        motorTransfer.setVelocity(ticksPerSec);
+    }
+
     public void stop() {
         targetRPM = 0;
         motorIntake.setVelocity(0);
         motorIntake.setPower(0);
         motorIntake.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+    }
+
+    public void stopTransfer() {
+        targetRPM = 0;
+        motorTransfer.setVelocity(0);
+        motorTransfer.setPower(0);
+        motorTransfer.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
     }
 
     public void intake_reverse(double rpm) {
@@ -93,6 +115,7 @@ public class IntakeBioBuzz {
     public void update() {
         double targetTicksPerSec = (targetRPM / 60.0) * TICKS_PER_REV;
         motorIntake.setVelocity(targetTicksPerSec);
+        motorTransfer.setVelocity(targetTicksPerSec);
     }
     public void intakeupdate() {
         motorIntake.setPower(1);
@@ -102,15 +125,17 @@ public class IntakeBioBuzz {
     }
 
     public void shoot() {
-        setIntakeRPM(4000);
-        stopper.setPosition(1);
+        setTransferRPM(4000);
+        intake_reverse(1000);
+        stopper.setPosition(0);
         pinionLeft.setPosition(1);
         pinionRight.setPosition(1);
     }
 
     public void afterShoot() {
         setIntakeRPM(0);
-        stopper.setPosition(0);
+        setTransferRPM(0);
+        stopper.setPosition(0.25);
         pinionLeft.setPosition(0);
         pinionRight.setPosition(0);
     }

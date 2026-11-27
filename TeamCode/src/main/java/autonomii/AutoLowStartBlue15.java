@@ -13,7 +13,7 @@ import static com.pedropathing.api.Paths.curve;
 import static com.pedropathing.api.Paths.line;
 
 import hardwareParts.CalculateTargetPower;
-import hardwareParts.IntakeBioBuzz;
+import hardwareParts.IntakeBiobuzz;
 import hardwareParts.Sasiu;
 import hardwareParts.ShooterPIDPower;
 import hardwareParts.turelaodometrieNew;
@@ -28,7 +28,7 @@ public class AutoLowStartBlue15 extends OpMode {
 
     public PedroLocalization pedroLocalizationteleop;
 
-    public IntakeBioBuzz intake;
+    public IntakeBiobuzz intake;
     public ShooterPIDPower shooter;
     public CalculateTargetPower calcPower;
     private PedroLocalization localization;
@@ -618,7 +618,7 @@ public class AutoLowStartBlue15 extends OpMode {
 
         localization = new PedroLocalization(follower);
 
-        intake = new IntakeBioBuzz(hardwareMap, telemetry);
+        intake = new IntakeBiobuzz(hardwareMap, telemetry);
 
         // ✅ calcPower + shooter that uses it (like high)
         calcPower = new CalculateTargetPower();

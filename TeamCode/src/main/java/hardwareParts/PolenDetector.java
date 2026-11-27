@@ -24,6 +24,7 @@ public class PolenDetector implements PolenSource {
     // ---- pipeline-uri (indexul din UI-ul Limelight) ----
     public static int PIPELINE_POLEN = 3;   // Polen_NN (neuronal); 2 = Pollen_detecter (color), folosit de limelightBB
     public static int PIPELINE_TAG_BLUE = 1;
+    public static int PIPELINE_TAG_RED  = 0;
     // false = nu schimba pipeline-ul din cod: citeste ce ruleaza deja pe Limelight (il alegi tu din UI, pipeline 3)
     public static boolean AUTO_SWITCH = true;
 
@@ -142,6 +143,7 @@ public class PolenDetector implements PolenSource {
 
     @Override public void modBile()    { setPipeline(PIPELINE_POLEN); }
     @Override public void modBlueTag() { setPipeline(PIPELINE_TAG_BLUE); }
+    @Override public void modRedTag()  { setPipeline(PIPELINE_TAG_RED); }
 
     @Override
     public void setScorAlegere(boolean on) {

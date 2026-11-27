@@ -9,6 +9,7 @@ public interface PolenSource {
     double getBilaTa();
     void modBile();
     void modBlueTag();
+    void modRedTag();
     void setScorAlegere(boolean on);
     void telemetrie();
 }
