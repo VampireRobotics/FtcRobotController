@@ -13,13 +13,14 @@ import com.pedropathing.utils.Timer;
 import static com.pedropathing.api.Paths.curve;
 import static com.pedropathing.api.Paths.line;
 
-import hardwareParts.CalculateTargetPower;
+import hardwareParts.CalculateTargetRPM;
 import hardwareParts.IntakeDecode;
 import hardwareParts.Sasiu;
-import hardwareParts.ShooterPIDPower;
+import hardwareParts.ShooterPSV;
 import hardwareParts.turelaodometrieNew;
 import localization.PedroLocalization;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
+import util.FieldCoords;
 import util.SharedAutoData;
 
 @Config
@@ -29,8 +30,8 @@ public class AutoBioBuzzBlue extends OpMode {
     public PedroLocalization pedroLocalizationteleop;
 
     public IntakeDecode intake;
-    public ShooterPIDPower shooter;
-    public CalculateTargetPower calcPower;
+    public ShooterPSV shooter;
+    public CalculateTargetRPM calcRPM;
     private PedroLocalization localization;
 
     public turelaodometrieNew turela;
@@ -44,10 +45,6 @@ public class AutoBioBuzzBlue extends OpMode {
     public static double shootintermediar = 0.4;
     public static double offsetx = 0;
     public static double offsety = 0;
-
-    // ✅ set target like TeleOp/High Blue (edit if your low target is different)
-    public static double TARGET_X_BLUE = 84;
-    public static double TARGET_Y_BLUE = 76;
 
     // ENTRY FLAG
     private boolean stateEntered = false;
@@ -65,10 +62,10 @@ public class AutoBioBuzzBlue extends OpMode {
 
     PathState pathState;
 
-    // ===== POSES (unchanged) =====
-    private final Pose startPose = new Pose(56, 10, Math.toRadians(180));//143
-    private final Pose shootPreload = new Pose(56, 10, Math.toRadians(180));//143
-    private final Pose parking = new Pose(60, 110, Math.toRadians(180));
+    // ===== POSES: masurate din stanga jos, convertite in sistemul nou (FieldCoords) =====
+    private final Pose startPose = FieldCoords.dinStangaJos(80, 135, Math.toRadians(180));//143
+    private final Pose shootPreload = FieldCoords.dinStangaJos(80, 135, Math.toRadians(180));//143
+    private final Pose parking = FieldCoords.dinStangaJos(130, 26, Math.toRadians(0));
 
     private Path driveShootPreload;
     private Path drivePark;
@@ -104,11 +101,13 @@ public class AutoBioBuzzBlue extends OpMode {
         savedPoseToShared = true;
     }
 
-    // ✅ shooter power ALWAYS from odometry
-    private void applyFixedPower() {
-        if (shooter != null) {
-            shooter.setTargetPower(0.47);
-        }
+    // RPM-ul si tinta turelei vin mereu din pozitia robotului (sistemul nou)
+    private void updateShooterFromPose() {
+        Pose p = localization.getPose();
+        if (p == null) return;
+
+        shooter.updateFromPose(p.x(), p.y(), localization.getHeadingDeg(), true);
+        turela.setTarget(calcRPM.getTargetX(), calcRPM.getTargetY());
     }
 
     public void setPathState(PathState newState) {
@@ -235,15 +234,17 @@ public class AutoBioBuzzBlue extends OpMode {
 
         intake = new IntakeDecode(hardwareMap, telemetry);
 
-        // ✅ calcPower + shooter that uses it (like high)
-        calcPower = new CalculateTargetPower();
-        shooter = new ShooterPIDPower(hardwareMap, telemetry, calcPower);
+        calcRPM = new CalculateTargetRPM();
+        shooter = new ShooterPSV(hardwareMap, telemetry, calcRPM);
 
         sasiu = new Sasiu(hardwareMap, telemetry);
 
-        // ✅ NEW turret + calcPower link + pose provider
+        // turela + pose provider
         turela = new turelaodometrieNew(hardwareMap);
-        turela.setCalculateTargetPower(calcPower);
+        // la initul autonomiei turela e drept in fata; zero-ul ramane valabil si in teleop
+        turela.setZeroAici();
+        SharedAutoData.turretZeroDeg = turela.getEncoderZeroDeg();
+        SharedAutoData.hasTurretZero = true;
 
         turela.setPoseProvider(new turelaodometrieNew.PoseProvider() {
             @Override public boolean isReady() {
@@ -262,10 +263,6 @@ public class AutoBioBuzzBlue extends OpMode {
             }
         });
 
-        // ✅ set target like high/teleop
-        turela.targetx = TARGET_X_BLUE;
-        turela.targety = TARGET_Y_BLUE;
-
         shooter.init();
         shooter.on();                  // keep ON
         shooter.enableAutoAngle(true); // auto angle ON
@@ -282,7 +279,10 @@ public class AutoBioBuzzBlue extends OpMode {
         // you can start with turret disabled; state machine enables it when needed
         turela.disableSearchOdometrie();
 
-        telemetry.addLine("Auto init OK (ODO turret + ODO power)");
+        localization.update();
+        updateShooterFromPose();
+
+        telemetry.addLine("Auto init OK (ODO turret + ODO RPM)");
         telemetry.update();
     }
 
@@ -299,10 +299,8 @@ public class AutoBioBuzzBlue extends OpMode {
         follower.update();
         if (localization != null) localization.update();
 
-        // ✅ turret updates calcPower
+        updateShooterFromPose();
         turela.loop();
-
-        applyFixedPower();
 
         statePathUpdate();
 
@@ -320,8 +318,9 @@ public class AutoBioBuzzBlue extends OpMode {
         telemetry.addData("y", "%.2f", p.y());
         telemetry.addData("heading(deg)", "%.2f", Math.toDegrees(p.heading()));
 
-        telemetry.addData("calcDist", "%.2f", calcPower.getDistance());
-        telemetry.addData("calcPower(filt)", "%.3f", calcPower.getPower());
+        telemetry.addData("cos tinta", "%.2f / %.2f", calcRPM.getTargetX(), calcRPM.getTargetY());
+        telemetry.addData("calcDist", "%.2f", calcRPM.getDistance());
+        telemetry.addData("targetRPM", "%.0f", calcRPM.getRPM());
 
         telemetry.addData("path time", "%.2f", pathTimer.seconds());
         telemetry.update();

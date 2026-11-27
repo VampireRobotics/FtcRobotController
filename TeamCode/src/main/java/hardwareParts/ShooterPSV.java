@@ -20,7 +20,6 @@ public class ShooterPSV {
 
     // ===== Hardware =====
     public final DcMotorEx motorShooter;
-    public final DcMotorEx motorShootermaster;
     public final Servo unghi;
     public final Telemetry telemetry;
     private final CalculateTargetRPM rpmCalc;
@@ -139,17 +138,12 @@ public class ShooterPSV {
         rpmCalc = calc;
 
         motorShooter = hw.get(DcMotorEx.class, "motorShooter");
-        motorShootermaster = hw.get(DcMotorEx.class, "motorShootermaster");
         unghi = hw.get(Servo.class, "unghi");
 
         motorShooter.setDirection(DcMotorSimple.Direction.REVERSE);
-        motorShootermaster.setDirection(DcMotorSimple.Direction.FORWARD);
 
-        motorShootermaster.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
-        motorShootermaster.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-        motorShooter.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
-
-        motorShootermaster.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+        motorShooter.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
+        motorShooter.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
         motorShooter.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
 
         Iterator<VoltageSensor> it = hw.voltageSensor.iterator();
@@ -157,7 +151,6 @@ public class ShooterPSV {
 
         setUnghi(servoPos);
         targetAngle = servoPos;
-
         baseAngle = targetAngle;
     }
 
@@ -170,7 +163,7 @@ public class ShooterPSV {
 
     // ===== read() =====
     public void read() {
-        double ticksPerSec = motorShootermaster.getVelocity(); // ticks/sec (raw, fara AngleUnit)
+        double ticksPerSec = motorShooter.getVelocity(); // ticks/sec (raw, fara AngleUnit)
         rawVelocityRPM = ticksPerSec / MOTOR_TICKS_PER_REV * 60.0 / MOTOR_GEAR_RATIO;
         wheelVelocityRPM += VEL_ALPHA * (rawVelocityRPM - wheelVelocityRPM);
     }
@@ -235,6 +228,21 @@ public class ShooterPSV {
         return DROP_MAX_AT_130 * tV * tD;
     }
 
+    // ===== pozitie in sistemul nou (vezi util.FieldCoords) =====
+    /**
+     * Calculeaza distanta fata de cos din pozitia robotului (zero la mijlocul peretelui rosu).
+     * Daca setRPM e true, seteaza si RPM-ul tinta. Unghiul automat din update() foloseste
+     * aceasta distanta, deci e la fel pentru Y pozitiv si Y negativ. Cheama inainte de update().
+     */
+    public void updateFromPose(double x, double y, double headingDeg, boolean setRPM) {
+        if (rpmCalc == null) return;
+
+        rpmCalc.updateFromPose(x, y, headingDeg);
+        distance = rpmCalc.getDistance();
+
+        if (setRPM) setTargetRPM(rpmCalc.getRPM());
+    }
+
     // ===== update() - PSV calculation =====
     public void update() {
         if (!enabled) return;
@@ -244,7 +252,6 @@ public class ShooterPSV {
             dropUntilMs = 0;
 
             motorShooter.setPower(0);
-            motorShootermaster.setPower(0);
             return;
         }
 
@@ -337,7 +344,6 @@ public class ShooterPSV {
 
         if (!on) {
             motorShooter.setPower(0);
-            motorShootermaster.setPower(0);
             return;
         }
 
@@ -345,7 +351,6 @@ public class ShooterPSV {
         outPower = Range.clip(outPower, MIN_CMD, 1.0);
 
         motorShooter.setPower(outPower);
-        motorShootermaster.setPower(outPower);
 
         unghi.setPosition(targetAngle);
         servoPos = targetAngle;
@@ -357,7 +362,6 @@ public class ShooterPSV {
         on = true;
 
         motorShooter.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
-        motorShootermaster.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
 
         prevInBand = ready(DROP_THRESHOLD);
 
@@ -369,11 +373,9 @@ public class ShooterPSV {
 
     public void off() {
         on = false;
-        motorShootermaster.setPower(0);
         motorShooter.setPower(0);
 
         motorShooter.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
-        motorShootermaster.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
 
         targetRPM = 0.0;
         POWER = 0.0;
@@ -390,7 +392,6 @@ public class ShooterPSV {
         if (enabled) return;
 
         motorShooter.setMotorDisable();
-        motorShootermaster.setMotorDisable();
     }
 
     // ===== API for teleop =====
@@ -399,12 +400,11 @@ public class ShooterPSV {
     }
 
     public void setMotorPower(double power) {
-        motorShootermaster.setPower(power);
         motorShooter.setPower(power);
     }
 
     public double getTicksPerSec() {
-        return motorShootermaster.getVelocity();
+        return motorShooter.getVelocity();
     }
 
     public double getRPM() {

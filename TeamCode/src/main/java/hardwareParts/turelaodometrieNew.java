@@ -8,6 +8,8 @@ import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.robotcore.external.Telemetry;
 
+import util.SharedAutoData;
+
 /**
  * Turela cu motor (6000 rpm) + encoder absolut.
  *
@@ -114,16 +116,17 @@ public class turelaodometrieNew {
     }
 
     // ================= TUNING (Dashboard) =================
-    /** Unghiul encoderului (0..360) cand turela e drept in fata. CALIBREAZA cu testAbsoluteEncoder. */
-    public static double ENCODER_ZERO_DEG = 180.0;
     /** +1 / -1: sensul in care creste unghiul encoderului fata de sensul pozitiv al turelei (trigonometric). */
     public static double ENCODER_DIR = 1.0;
     /** Daca motorul fuge de tinta in loc sa mearga spre ea, pune -1. */
     public static double MOTOR_DIR = 1.0;
 
-    /** Limitele mecanice (grade fata de robot) ca sa nu se rasuceasca cablurile. */
-    public static double MIN_REL_DEG = -160.0;
-    public static double MAX_REL_DEG = 160.0;
+    /**
+     * Limitele mecanice (grade fata de robot) ca sa nu se rasuceasca cablurile.
+     * Cursa totala: 270 grade, adica 135 de fiecare parte fata de pozitia drept in fata.
+     */
+    public static double MIN_REL_DEG = -135.0;
+    public static double MAX_REL_DEG = 135.0;
 
     public static double kP = 0.02;
     public static double kD = 0.0008;
@@ -188,6 +191,8 @@ public class turelaodometrieNew {
     public double power = 0.0;
 
     private double lastTargetHeadingDeg = 0.0;
+    /** Unghiul encoderului (0..360) cand turela e drept in fata; citit la init. */
+    private double encoderZeroDeg = 0.0;
     private double filteredEnc = Double.NaN;
     private double lastTurretError = 0.0;
     private double lastHeadingForRate = Double.NaN;
@@ -244,6 +249,24 @@ public class turelaodometrieNew {
         motorTurela.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         motorTurela.setDirection(DcMotorSimple.Direction.FORWARD);
         encoder = new absoluteEncoder(hw);
+
+        // dupa autonomie pastram zero-ul ei; altfel pozitia de acum inseamna drept in fata
+        if (SharedAutoData.hasTurretZero) {
+            encoderZeroDeg = SharedAutoData.turretZeroDeg;
+        } else {
+            setZeroAici();
+        }
+    }
+
+    /** Pozitia curenta a turelei devine 0 (drept in fata). Turela trebuie sa fie dreapta. */
+    public void setZeroAici() {
+        encoder.update();
+        encoderZeroDeg = wrap360(encoder.angle);
+        filteredEnc = Double.NaN;
+    }
+
+    public double getEncoderZeroDeg() {
+        return encoderZeroDeg;
     }
 
     public void init() {
@@ -274,7 +297,7 @@ public class turelaodometrieNew {
         double raw = wrap360(encoder.angle);
         if (Double.isNaN(filteredEnc)) filteredEnc = raw;
         filteredEnc = wrap360(filteredEnc + ENCODER_FILTER * wrap180(raw - filteredEnc));
-        return wrap180(ENCODER_DIR * (filteredEnc - ENCODER_ZERO_DEG));
+        return wrap180(ENCODER_DIR * (filteredEnc - encoderZeroDeg));
     }
 
     // ================= LOOP =================

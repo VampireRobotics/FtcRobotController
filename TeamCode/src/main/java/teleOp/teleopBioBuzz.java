@@ -19,6 +19,7 @@ import hardwareParts.limelightBB;
 import hardwareParts.turelaodometrieNew;
 import localization.PedroLocalization;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
+import util.FieldCoords;
 import util.SharedAutoData;
 
 import com.qualcomm.hardware.limelightvision.Limelight3A;
@@ -88,8 +89,8 @@ public class teleopBioBuzz extends LinearOpMode {
         try {
             follower = Constants.create(hardwareMap);
 
-            // start mereu din (0,0) = coltul stanga-jos, cu fata spre +X (ca in citirePozitii)
-            startPoseTeleop = new Pose(0, 0, 0);
+            // valorile sunt masurate din stanga jos si convertite in sistemul nou
+            startPoseTeleop = FieldCoords.dinStangaJos(130, 26, 0);
 
             follower.setPose(startPoseTeleop);
 
@@ -123,20 +124,11 @@ public class teleopBioBuzz extends LinearOpMode {
         turela.init();
         shooter.init();
 
-        turela.targetx = 84;
-        turela.targety = 76;
-
         // ===== INIT LOOP =====
         while (!isStarted() && !isStopRequested()) {
-            if (localization != null) localization.update();
-
-            if (!useLimelightTurret) {
-                calcRPM.updateFromTurela(turela.currentx, turela.currenty, turela.headingWrappedDeg);
-                calcRPM.updateTarget(turela.targetx, turela.targety);
-            }
-
-            if (!useLimelightTurret && useDynamicPower) {
-                shooter.setTargetRPM(calcRPM.getRPM());
+            if (localization != null) {
+                localization.update();
+                updateShooterFromPose();
             }
 
             shooter.read();
@@ -191,7 +183,7 @@ public class teleopBioBuzz extends LinearOpMode {
             if (gamepad1.circleWasPressed()) {
                 useLimelightTurret = false;
 
-                Pose circlePose = new Pose(17.121495327102803, 65, Math.toRadians(180));//67.4392523364486
+                Pose circlePose = FieldCoords.dinStangaJos(130, 8, Math.toRadians(180));
 
                 if (localization != null) {
                     localization.resetPose(circlePose);
@@ -248,15 +240,10 @@ public class teleopBioBuzz extends LinearOpMode {
                 turela.enableTurelaFixa();
             }
 
-            // updateaza calcRPM cu pose-ul curent din turela
-            if (!useLimelightTurret) {
-                calcRPM.updateFromTurela(turela.currentx, turela.currenty, turela.headingWrappedDeg);
-                calcRPM.updateTarget(turela.targetx, turela.targety);
-            }
-
-            // dynamic shooter RPM before PSV control
-            if (!useLimelightTurret && useDynamicPower) {
-                shooter.setTargetRPM(calcRPM.getRPM());
+            // distanta + RPM din pozitie, apoi turela spre acelasi cos
+            if (localization != null) {
+                updateShooterFromPose();
+                turela.loop();
             }
 
             // shooter PID
@@ -276,7 +263,9 @@ public class teleopBioBuzz extends LinearOpMode {
                                     ? new PolenDetector(hardwareMap, telemetry)
                                     : new limelightBB(hardwareMap, telemetry);
                             driveToPolen = new PolenSearchDrive(llBB);
-                            driveToPolen.setPoseProvider(() -> localization != null ? localization.getPose() : null);
+                            // zonele interzise sunt definite in coordonate stanga jos
+                            driveToPolen.setPoseProvider(() -> localization != null
+                                    ? FieldCoords.inStangaJos(localization.getPose()) : null);
                         }
                         driveToPolen.enable();
                     } catch (Exception e) {
@@ -349,6 +338,17 @@ public class teleopBioBuzz extends LinearOpMode {
 
             telemetry.addData("Turret Emergency Fix", turela.isTurelaFixaActive());
 
+            if (localization != null && localization.getPose() != null) {
+                Pose p = localization.getPose();
+                telemetry.addData("Pozitie X / Y", "%.1f / %.1f", p.x(), p.y());
+                telemetry.addData("Heading(deg)", "%.1f", Math.toDegrees(p.heading()));
+                telemetry.addData("Cos tinta X / Y", "%.2f / %.2f",
+                        calcRPM.getTargetX(), calcRPM.getTargetY());
+                telemetry.addData("In fata cosului", calcRPM.isInFataCosului());
+                telemetry.addData("Distanta posibila", calcRPM.isDistantaPosibila());
+            } else {
+                telemetry.addLine("LOCALIZARE LIPSA (vezi Constants.create)");
+            }
             telemetry.addData("Dist(in)", "%.2f", calcRPM.getDistance());
             telemetry.addData("TargetRPM(raw)", "%.0f", calcRPM.getRPMRaw());
             telemetry.addData("TargetRPM(filt)", "%.0f", calcRPM.getRPM());
@@ -361,5 +361,14 @@ public class teleopBioBuzz extends LinearOpMode {
             //shooter.printTelemetry();
             telemetry.update();
         }
+    }
+
+    /** Pozitia (sistemul nou) -> distanta si RPM in shooter, iar turela primeste acelasi cos. */
+    private void updateShooterFromPose() {
+        Pose p = localization.getPose();
+        if (p == null || useLimelightTurret) return;
+
+        shooter.updateFromPose(p.x(), p.y(), localization.getHeadingDeg(), useDynamicPower);
+        turela.setTarget(calcRPM.getTargetX(), calcRPM.getTargetY());
     }
 }

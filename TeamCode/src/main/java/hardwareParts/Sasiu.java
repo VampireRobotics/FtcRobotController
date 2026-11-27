@@ -8,7 +8,7 @@ import org.firstinspires.ftc.robotcore.external.Telemetry;
 
 public class Sasiu {
 
-    private double speed = 1;// 1.75
+    private double speed = 0.6;// 1.75
     public Telemetry telemetry;
     public HardwareMap hardwaremap;
 
