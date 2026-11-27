@@ -8,6 +8,7 @@ import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.hardware.PIDFCoefficients;
 import com.qualcomm.robotcore.hardware.Servo;
+import com.qualcomm.robotcore.hardware.TouchSensor;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.robotcore.external.Telemetry;
@@ -15,7 +16,7 @@ import senzori.RGB_indicator;
 import senzori.SenzorCuloare;
 
 @Config
-public class IntakeBiobuzz {
+public class  IntakeBiobuzz {
 
     private boolean lastHadBall = false;
 
@@ -36,12 +37,14 @@ public class IntakeBiobuzz {
     public Servo servoll;
     public SenzorCuloare senzorCuloare;
     public RGB_indicator RGB_indicator;
+    public TouchSensor Touch;
 
     public static final double TICKS_PER_REV = 28;
     public static final double GEAR_RATIO = 1;
+    private int counterBile = 0;
 
     public static PIDFCoefficients intakePID = new PIDFCoefficients(0.01, 0.0001, 0.0, 60);
-    public static PIDFCoefficients transferPID = new PIDFCoefficients(0,0,0,0);
+    public static PIDFCoefficients transferPID = new PIDFCoefficients(0, 0, 0, 0);
 
     FtcDashboard dashboard;
     Telemetry dashboardTelemetry;
@@ -52,10 +55,11 @@ public class IntakeBiobuzz {
         this.telemetry = telemetry;
 
         motorIntake = hardwaremap.get(DcMotorEx.class, "motorIntake");
-        motorTransfer = hardwaremap.get(DcMotorEx.class,"motorTransfer");
-        pinionLeft = hardwaremap.get(Servo.class,"pinionLeft");
-        pinionRight = hardwaremap.get(Servo.class,"pinionRight");
-        stopper = hardwaremap.get(Servo.class,"stopper");
+        motorTransfer = hardwaremap.get(DcMotorEx.class, "motorTransfer");
+        pinionLeft = hardwaremap.get(Servo.class, "pinionLeft");
+        pinionRight = hardwaremap.get(Servo.class, "pinionRight");
+        stopper = hardwaremap.get(Servo.class, "stopper");
+        Touch = hardwaremap.get(TouchSensor.class, "senzorTouch");
         senzorCuloare = new SenzorCuloare(hardwaremap, telemetry);
         RGB_indicator = new RGB_indicator(hardwaremap);
 
@@ -117,9 +121,11 @@ public class IntakeBiobuzz {
         motorIntake.setVelocity(targetTicksPerSec);
         motorTransfer.setVelocity(targetTicksPerSec);
     }
+
     public void intakeupdate() {
         motorIntake.setPower(1);
     }
+
     public void intakeupdateReverse() {
         motorIntake.setPower(-1);
     }
@@ -139,4 +145,5 @@ public class IntakeBiobuzz {
         pinionLeft.setPosition(0);
         pinionRight.setPosition(0);
     }
+
 }
