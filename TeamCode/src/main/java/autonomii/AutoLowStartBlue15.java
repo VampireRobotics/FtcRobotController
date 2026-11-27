@@ -1,7 +1,5 @@
 package autonomii;
 
-import android.graphics.Point;
-
 import com.acmerobotics.dashboard.config.Config;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
@@ -15,7 +13,7 @@ import static com.pedropathing.api.Paths.curve;
 import static com.pedropathing.api.Paths.line;
 
 import hardwareParts.CalculateTargetPower;
-import hardwareParts.IntakeDecode;
+import hardwareParts.IntakeBioBuzz;
 import hardwareParts.Sasiu;
 import hardwareParts.ShooterPIDPower;
 import hardwareParts.turelaodometrieNew;
@@ -30,7 +28,7 @@ public class AutoLowStartBlue15 extends OpMode {
 
     public PedroLocalization pedroLocalizationteleop;
 
-    public IntakeDecode intake;
+    public IntakeBioBuzz intake;
     public ShooterPIDPower shooter;
     public CalculateTargetPower calcPower;
     private PedroLocalization localization;
@@ -620,7 +618,7 @@ public class AutoLowStartBlue15 extends OpMode {
 
         localization = new PedroLocalization(follower);
 
-        intake = new IntakeDecode(hardwareMap, telemetry);
+        intake = new IntakeBioBuzz(hardwareMap, telemetry);
 
         // ✅ calcPower + shooter that uses it (like high)
         calcPower = new CalculateTargetPower();

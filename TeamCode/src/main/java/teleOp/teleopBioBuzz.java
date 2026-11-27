@@ -7,12 +7,11 @@ import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
-import hardwareParts.CalculateTargetPower;
+
 import hardwareParts.CalculateTargetRPM;
-import hardwareParts.IntakeDecode;
+import hardwareParts.IntakeBioBuzz;
 import hardwareParts.Sasiu;
 import hardwareParts.ShooterPSV;
-import hardwareParts.TurelaServo;
 import hardwareParts.PolenDetector;
 import hardwareParts.PolenSource;
 import hardwareParts.limelightBB;
@@ -20,17 +19,15 @@ import hardwareParts.turelaodometrieNew;
 import localization.PedroLocalization;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 import util.FieldCoords;
-import util.SharedAutoData;
 
 import com.qualcomm.hardware.limelightvision.Limelight3A;
-import com.qualcomm.robotcore.hardware.DcMotor;
 
 @Config
 @TeleOp(name="teleopBioBuzz")
 public class teleopBioBuzz extends LinearOpMode {
 
     public Sasiu sasiu;
-    public IntakeDecode intake;
+    public IntakeBioBuzz intake;
     public ShooterPSV shooter;
 
     public turelaodometrieNew turela;
@@ -66,7 +63,7 @@ public class teleopBioBuzz extends LinearOpMode {
 
         // ===== Hardware init =====
         sasiu    = new Sasiu(hardwareMap, telemetry);
-        intake   = new IntakeDecode(hardwareMap, telemetry);
+        intake   = new IntakeBioBuzz(hardwareMap, telemetry);
         calcRPM   = new CalculateTargetRPM();
         shooter   = new ShooterPSV(hardwareMap, telemetry, calcRPM);
 

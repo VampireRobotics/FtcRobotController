@@ -15,7 +15,7 @@ import senzori.RGB_indicator;
 import senzori.SenzorCuloare;
 
 @Config
-public class IntakeDecode {
+public class IntakeBioBuzz {
 
     private boolean lastHadBall = false;
 
@@ -45,7 +45,7 @@ public class IntakeDecode {
 
     public double targetRPM = 0.0;
 
-    public IntakeDecode(HardwareMap hardwaremap, Telemetry telemetry) {
+    public IntakeBioBuzz(HardwareMap hardwaremap, Telemetry telemetry) {
         this.telemetry = telemetry;
 
         motorIntake = hardwaremap.get(DcMotorEx.class, "motorIntake");

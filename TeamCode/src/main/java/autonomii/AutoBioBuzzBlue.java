@@ -1,7 +1,5 @@
 package autonomii;
 
-import android.graphics.Point;
-
 import com.acmerobotics.dashboard.config.Config;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
@@ -14,7 +12,7 @@ import static com.pedropathing.api.Paths.curve;
 import static com.pedropathing.api.Paths.line;
 
 import hardwareParts.CalculateTargetRPM;
-import hardwareParts.IntakeDecode;
+import hardwareParts.IntakeBioBuzz;
 import hardwareParts.Sasiu;
 import hardwareParts.ShooterPSV;
 import hardwareParts.turelaodometrieNew;
@@ -29,7 +27,7 @@ public class AutoBioBuzzBlue extends OpMode {
 
     public PedroLocalization pedroLocalizationteleop;
 
-    public IntakeDecode intake;
+    public IntakeBioBuzz intake;
     public ShooterPSV shooter;
     public CalculateTargetRPM calcRPM;
     private PedroLocalization localization;
@@ -232,7 +230,7 @@ public class AutoBioBuzzBlue extends OpMode {
 
         localization = new PedroLocalization(follower);
 
-        intake = new IntakeDecode(hardwareMap, telemetry);
+        intake = new IntakeBioBuzz(hardwareMap, telemetry);
 
         calcRPM = new CalculateTargetRPM();
         shooter = new ShooterPSV(hardwareMap, telemetry, calcRPM);
