@@ -23,11 +23,11 @@ public class CalculateTargetRPM {
     public static double DESCHIDERE_JOS_IN = 53.5;
     public static double DESCHIDERE_SUS_IN = 65.6;
 
-    // ===== Robotul: VALORI PRESUPUSE, de masurat =====
-    /** Inaltimea de la placi la care iese bila din shooter. */
-    public static double INALTIME_LANSARE_IN = 14.0;
-    /** Diametrul rotii de shooter (3.78 in = 96 mm). */
-    public static double DIAMETRU_ROATA_IN = 3.78;
+    // ===== Robotul: din CAD, cu exceptia unghiurilor si a eficientei =====
+    /** Axul rotii de shooter e la 244 mm (9.6 in); bila iese cu ~1.4 in mai sus. ESTIMAT. */
+    public static double INALTIME_LANSARE_IN = 11.0;
+    /** Roata de shooter goBILDA 72 mm (3614-0014-0072), transmisie 1:1 de la motor. */
+    public static double DIAMETRU_ROATA_IN = 2.83;
     /** Viteza bilei / viteza la periferia rotii. Creste valoarea daca bila trece peste cos. */
     public static double EFICIENTA = 0.45;
     /** Unghiul de iesire fata de orizontala cand hood-ul e pe ANGLE_NEAR (sub DIST_APROAPE_IN). */
@@ -53,7 +53,7 @@ public class CalculateTargetRPM {
     };
 
     public static double[] rpm = {
-            2424, 2248, 2311, 2479, 2432, 2471, 2556, 2656, 2761, 2833
+            3506, 3091, 3151, 3486, 3355, 3379, 3475, 3598, 3733, 3824
     };
 
     private static final double G_IN_S2 = 386.09;

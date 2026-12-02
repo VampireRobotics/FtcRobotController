@@ -140,7 +140,27 @@ public class turelaodometrieNew {
     public static double TOLERANCE_DEG = 1.0;
     public static double RESTART_ERROR_DEG = 2.0;
 
-    /** Filtru pe encoder (0..1, mai mic = mai neted dar mai lent). */
+    /**
+     * Raportul turelei din CAD: fulie GT2 30T pe motor -> curea -> GT2 180T pe turela = 6:1.
+     * Encoderul AndyMark e pe arborele motorului, deci face 6 rotatii la o rotatie a turelei.
+     */
+    public static double RAPORT_TURELA = 180.0 / 30.0;
+    /**
+     * Motorul e bar (6000 rpm), deci arborele cu encoderul absolut poate face peste o rotatie intre
+     * doua loop-uri. Rotatiile se numara din encoderul incremental al motorului (cablul de encoder
+     * in portul lui motorTurela), iar encoderul absolut da unghiul fin in interiorul rotatiei.
+     * false = fara cablu de encoder: rotatiile se numara din diferenta citirilor absolute, ceea ce
+     * merge doar daca arborele face sub o jumatate de rotatie pe loop (turela lenta).
+     */
+    public static boolean FOLOSESTE_ENCODER_MOTOR = true;
+    /** Encoderul motorului bar goBILDA: 28 de pasi pe rotatie. */
+    public static double TICKS_MOTOR_PE_ROTATIE = 28.0;
+    /** +1 / -1: sensul encoderului motorului fata de encoderul absolut (vezi "Nepotrivire encodere"). */
+    public static double QUAD_DIR = 1.0;
+    /** Peste diferenta asta (grade de arbore) intre cele doua encodere numaram o eroare. */
+    public static double SALT_SUSPECT_DEG = 120.0;
+
+    /** Filtru pe unghiul turelei (0..1, mai mic = mai neted dar mai lent). */
     public static double ENCODER_FILTER = 0.5;
     /** Filtru pe viteza robotului. */
     public static double RATE_FILTER = 0.3;
@@ -158,6 +178,21 @@ public class turelaodometrieNew {
 
     // ================= CONTROL =================
     public boolean turelaStart = false;
+
+    /**
+     * Motorul turelei nu primeste putere pana nu apelezi permiteMotor() dupa START.
+     * loop() poate fi chemat si in INIT (citeste encoderul, calculeaza tinta), dar turela sta.
+     */
+    private boolean motorPermis = false;
+
+    /** Cheama dupa START (waitForStart / start()). De aici turela se poate misca. */
+    public void permiteMotor() {
+        motorPermis = true;
+    }
+
+    public boolean isMotorPermis() {
+        return motorPermis;
+    }
 
     // ================= TARGET =================
     public double targetx = 0.0;
@@ -194,6 +229,13 @@ public class turelaodometrieNew {
     /** Unghiul encoderului (0..360) cand turela e drept in fata; citit la init. */
     private double encoderZeroDeg = 0.0;
     private double filteredEnc = Double.NaN;
+    /** Ultima citire bruta a encoderului si unghiul total (multi-tura) fata de zero. */
+    private double lastRawEnc = Double.NaN;
+    private double encTotalDeg = 0.0;
+    private int quad0 = 0;
+    private double arboreStartDeg = 0.0;
+    public double nepotrivireDeg = 0.0;
+    public int SALTURI_SUSPECTE = 0;
     private double lastTurretError = 0.0;
     private double lastHeadingForRate = Double.NaN;
     private double headingRateDegPerSec = 0.0;
@@ -263,6 +305,7 @@ public class turelaodometrieNew {
         encoder.update();
         encoderZeroDeg = wrap360(encoder.angle);
         filteredEnc = Double.NaN;
+        lastRawEnc = Double.NaN;
     }
 
     public double getEncoderZeroDeg() {
@@ -295,9 +338,36 @@ public class turelaodometrieNew {
     private double readTurretRelDeg() {
         encoder.update();
         double raw = wrap360(encoder.angle);
-        if (Double.isNaN(filteredEnc)) filteredEnc = raw;
-        filteredEnc = wrap360(filteredEnc + ENCODER_FILTER * wrap180(raw - filteredEnc));
-        return wrap180(ENCODER_DIR * (filteredEnc - encoderZeroDeg));
+
+        double absRel = wrap180(raw - encoderZeroDeg);
+
+        // prima citire: presupunem turela la cel mult +/- 180/RAPORT_TURELA (30) grade de zero
+        if (Double.isNaN(lastRawEnc)) {
+            lastRawEnc = raw;
+            encTotalDeg = absRel;
+            arboreStartDeg = absRel;
+            quad0 = motorTurela.getCurrentPosition();
+        }
+
+        if (FOLOSESTE_ENCODER_MOTOR) {
+            // rotatia aproximativa din encoderul motorului, unghiul exact din cel absolut
+            double estimat = arboreStartDeg
+                    + QUAD_DIR * (motorTurela.getCurrentPosition() - quad0) * 360.0 / TICKS_MOTOR_PE_ROTATIE;
+            long rotatii = Math.round((estimat - absRel) / 360.0);
+            encTotalDeg = rotatii * 360.0 + absRel;
+            nepotrivireDeg = estimat - encTotalDeg;
+            if (Math.abs(nepotrivireDeg) > SALT_SUSPECT_DEG) SALTURI_SUSPECTE++;
+        } else {
+            double delta = wrap180(raw - lastRawEnc);
+            if (Math.abs(delta) > SALT_SUSPECT_DEG) SALTURI_SUSPECTE++;
+            encTotalDeg += delta;
+        }
+        lastRawEnc = raw;
+
+        double turela = ENCODER_DIR * encTotalDeg / RAPORT_TURELA;
+        if (Double.isNaN(filteredEnc)) filteredEnc = turela;
+        filteredEnc += ENCODER_FILTER * (turela - filteredEnc);
+        return filteredEnc;
     }
 
     // ================= LOOP =================
@@ -377,6 +447,8 @@ public class turelaodometrieNew {
         boolean beyondMin = currentRelDeg <= MIN_REL_DEG && (p * MOTOR_DIR) < 0;
         if (beyondMax || beyondMin) p = 0.0;
 
+        if (!motorPermis) p = 0.0;   // in INIT turela nu se misca
+
         power = p;
         motorTurela.setPower(power);
 
@@ -389,7 +461,9 @@ public class turelaodometrieNew {
         telData("Target Y", "%.2f", targety);
         telData("Target Heading (deg)", "%.2f", targetHeadingDeg);
         telData("Error field (deg)", "%.2f", errorDeg);
-        telData("Encoder (deg)", "%.1f", filteredEnc);
+        telData("Encoder total (deg)", "%.1f", encTotalDeg);
+        telData("Salturi suspecte encoder", SALTURI_SUSPECTE);
+        telData("Nepotrivire encodere (deg arbore)", "%.1f", nepotrivireDeg);
         telData("Turela desired rel", "%.2f", desiredRelDeg);
         telData("Turela current rel", "%.2f", currentRelDeg);
         telData("Turela error", "%.2f", turretErrorDeg);
@@ -397,6 +471,7 @@ public class turelaodometrieNew {
         telData("ManualTrim (deg)", "%.2f", manualTrim);
         telData("Power", "%.3f", power);
         telData("Holding", holding);
+        telData("Motor permis (dupa START)", motorPermis);
 
         if (targetPower != null) {
             telData("Dist (in)", "%.2f", targetPower.getDistance());

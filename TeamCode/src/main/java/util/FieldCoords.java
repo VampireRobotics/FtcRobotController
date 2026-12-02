@@ -40,6 +40,28 @@ public class FieldCoords {
     /** Cat trebuie sa treaca robotul de Y = 0 ca sa se schimbe cosul (anti-tremurat turela). */
     public static double HISTEREZA_Y = 2.0;
 
+    // ===== Elemente de teren (manual TU11, sistemul nou) =====
+    /** Mijlocul terenului pe X: in AUTO rosu are x < 72, albastru x > 72 (regula G402). */
+    public static final double MIJLOC_X = FIELD_SIZE_IN / 2.0;
+
+    /**
+     * Baza cadrului HIVE (Figura 9-8): 38.95 in pe X (adancime), 49.46 in pe Y (latime),
+     * centrata in mijlocul terenului. Jumatati din dimensiuni.
+     */
+    public static double HIVE_CADRU_JUM_X = 19.5;
+    public static double HIVE_CADRU_JUM_Y = 24.75;
+
+    /**
+     * Cele 4 FLOWER-uri, pe pereti, {x, y}. ESTIMATE din Figurile 9-2 si 10-2 (cate 24 in
+     * fata de mijloc); de masurat pe teren.
+     */
+    public static final double[][] FLORI = {
+            {50.0, 72.0},    // perete spate, partea rosie
+            {144.0, 24.0},   // perete albastru
+            {0.0, -24.0},    // perete rosu
+            {94.0, -72.0},   // perete public, partea albastra
+    };
+
     // ===== Conversii =====
     public static double xDinStangaJos(double xStangaJos) {
         return xStangaJos - ZERO_X_STANGA_JOS;

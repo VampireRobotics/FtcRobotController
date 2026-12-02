@@ -65,6 +65,12 @@ public class limelightBB implements PolenSource {
     private boolean bilaVizibila = false;
     private double bilaTx = 0, bilaTy = 0, bilaTa = 0;
 
+    // ---- toate detectiile din ultimul cadru {tx, ty, ta} ----
+    private final java.util.ArrayList<double[]> detectii = new java.util.ArrayList<>();
+
+    @Override
+    public java.util.List<double[]> getDetectii() { return detectii; }
+
     public limelightBB(HardwareMap hw, Telemetry telemetry) {
         this.telemetry = telemetry;
         limelight = hw.get(Limelight3A.class, "limelight");
@@ -134,6 +140,7 @@ public class limelightBB implements PolenSource {
     public void update() {
         tagVizibil = false;
         bilaVizibila = false;
+        detectii.clear();
 
         LLResult res = limelight.getLatestResult();
         diagNull = res == null;
@@ -191,6 +198,11 @@ public class limelightBB implements PolenSource {
         // pipeline de tip Detector (retea neuronala)
         List<LLResultTypes.DetectorResult> det = res.getDetectorResults();
         diagNrDetectii = det == null ? 0 : det.size();
+        if (det != null) {
+            for (LLResultTypes.DetectorResult d : det) {
+                detectii.add(new double[]{d.getTargetXDegrees(), d.getTargetYDegrees(), d.getTargetArea()});
+            }
+        }
         if (det != null && !det.isEmpty()) {
             LLResultTypes.DetectorResult best = null;
             if (scorAlegere) {
@@ -235,6 +247,7 @@ public class limelightBB implements PolenSource {
         if (col != null && !col.isEmpty()) {
             LLResultTypes.ColorResult best = null;
             for (LLResultTypes.ColorResult c : col) {
+                detectii.add(new double[]{c.getTargetXDegrees(), c.getTargetYDegrees(), c.getTargetArea()});
                 if (best == null || c.getTargetArea() > best.getTargetArea()) best = c;
             }
             seteazaBila(best.getTargetXDegrees(), best.getTargetYDegrees(), best.getTargetArea());

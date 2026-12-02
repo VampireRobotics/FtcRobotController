@@ -52,6 +52,7 @@ public class teleopBioBuzz extends LinearOpMode {
     private boolean limelightStarted = false;
 
     private boolean prevLeftStickBtn = false;
+    private boolean prevRightBumper = false;
 
     private PolenSource llBB;
     // true = detector neuronal (PolenDetector), false = pipeline color (limelightBB)
@@ -287,20 +288,30 @@ public class teleopBioBuzz extends LinearOpMode {
 
             // ===== INTAKE =====
             if (gamepad1.right_trigger > 0.1) intake.setIntakeRPM(1600);
-
             else if (gamepad1.left_trigger > 0.1) intake.setIntakeRPM(-1600);
             else if (polenActiv && driveToPolen.vreaIntake()) intake.setIntakeRPM(PolenSearchDrive.INTAKE_RPM);
+            else if (gamepad1.right_bumper) intake.intake_reverse(1000);
             else intake.stop();
 
+            //==== TRANSFER ====
+            if (gamepad1.right_bumper)
+                intake.setTransferRPM(4000);
+            else intake.setTransferRPM(0);
+
             // ===== BURST SHOOTING =====
-            if (gamepad1.rightBumperWasPressed()) {
+            boolean rightBumperNow = gamepad1.right_bumper;
+            boolean rightBumperEdge = rightBumperNow && !prevRightBumper;
+            boolean rightBumperReleased = !rightBumperNow && prevRightBumper;
+            prevRightBumper = rightBumperNow;
+
+            if (rightBumperEdge) {
                 intake.shoot();
                 shooter.beginShootingBurst();
                 burstStartMs = System.currentTimeMillis();
                 lastShotMs = burstStartMs;
             }
 
-            if (gamepad1.right_bumper) {
+            if (rightBumperNow) {
 
                 long now = System.currentTimeMillis();
                 boolean debouncePassed = (now - burstStartMs) >= FIRST_SHOT_DELAY_MS;
@@ -312,7 +323,7 @@ public class teleopBioBuzz extends LinearOpMode {
                 }
             }
 
-            if (gamepad1.rightBumperWasReleased()) {
+            if (rightBumperReleased) {
                 intake.afterShoot();
             }
 

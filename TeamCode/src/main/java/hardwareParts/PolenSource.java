@@ -12,4 +12,14 @@ public interface PolenSource {
     void modRedTag();
     void setScorAlegere(boolean on);
     void telemetrie();
+
+    /**
+     * Toate detectiile din ultimul cadru, fiecare {tx, ty, ta}. Implicit doar bila aleasa;
+     * sursele care pot da mai multe suprascriu metoda (autonomia filtreaza dupa pozitie pe teren).
+     */
+    default java.util.List<double[]> getDetectii() {
+        java.util.List<double[]> l = new java.util.ArrayList<>();
+        if (areBila()) l.add(new double[]{getBilaTx(), getBilaTy(), getBilaTa()});
+        return l;
+    }
 }

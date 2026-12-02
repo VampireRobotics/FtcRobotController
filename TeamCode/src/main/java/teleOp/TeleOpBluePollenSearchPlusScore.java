@@ -170,6 +170,7 @@ public class TeleOpBluePollenSearchPlusScore extends LinearOpMode {
         }
 
         waitForStart();
+        turela.permiteMotor();
 
         shooter.enableAutoAngle(false);
         shooter.autocircleAngle(false);
@@ -215,7 +216,7 @@ public class TeleOpBluePollenSearchPlusScore extends LinearOpMode {
             if (gamepad1.circleWasPressed()) {
                 useLimelightTurret = false;
                 turelaLL.aimActive = false;
-
+//Andrei suge
                 Pose circlePose = new Pose(17.121495327102803, 65, Math.toRadians(180));//67.4392523364486
 
                 if (localization != null) {

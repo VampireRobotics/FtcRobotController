@@ -70,6 +70,8 @@ public class ShooterPSV {
     public double TARGET = 0; // target RPM
 
     // ===== Servo helpers =====
+    // Servo-ul "unghi" (hood): 1.0 = hood jos de tot, 0.0 = hood sus de tot.
+    // unghi_sus() scade pozitia, unghi_jos() o creste.
     public static double SERVO_STEP = 0.05;
     public static final double SERVO_MIN = 0.35;
     public static final double SERVO_MIN_HIGH = 0.2;

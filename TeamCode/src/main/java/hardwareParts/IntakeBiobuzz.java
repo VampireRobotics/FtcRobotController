@@ -49,7 +49,8 @@ public class  IntakeBiobuzz {
     FtcDashboard dashboard;
     Telemetry dashboardTelemetry;
 
-    public double targetRPM = 0.0;
+    public double targetIntakeRPM = 0.0;
+    public double targetTransferRPM = 0.0;
 
     public IntakeBiobuzz(HardwareMap hardwaremap, Telemetry telemetry) {
         this.telemetry = telemetry;
@@ -64,6 +65,7 @@ public class  IntakeBiobuzz {
         RGB_indicator = new RGB_indicator(hardwaremap);
 
         motorIntake.setDirection(DcMotorSimple.Direction.REVERSE);
+        motorTransfer.setDirection(DcMotorSimple.Direction.REVERSE);
 
         motorIntake.setMode(DcMotorEx.RunMode.STOP_AND_RESET_ENCODER);
         motorIntake.setMode(DcMotorEx.RunMode.RUN_USING_ENCODER);
@@ -71,9 +73,8 @@ public class  IntakeBiobuzz {
         motorIntake.setPIDFCoefficients(DcMotorEx.RunMode.RUN_USING_ENCODER, intakePID);
 
         motorTransfer.setMode(DcMotorEx.RunMode.STOP_AND_RESET_ENCODER);
-        motorTransfer.setMode(DcMotorEx.RunMode.RUN_USING_ENCODER);
+        motorTransfer.setMode(DcMotorEx.RunMode.RUN_WITHOUT_ENCODER);
         motorTransfer.setZeroPowerBehavior(DcMotorEx.ZeroPowerBehavior.BRAKE);
-        motorTransfer.setPIDFCoefficients(DcMotorEx.RunMode.RUN_USING_ENCODER, transferPID);
 
         dashboard = FtcDashboard.getInstance();
         dashboardTelemetry = dashboard.getTelemetry();
@@ -85,31 +86,27 @@ public class  IntakeBiobuzz {
     }
 
     public void setIntakeRPM(double rpmOut) {
-        targetRPM = rpmOut;
+        targetIntakeRPM = rpmOut;
         double rpmMotor = rpmOut / GEAR_RATIO;
         double ticksPerSec = (rpmMotor / 60.0) * TICKS_PER_REV;
+        motorIntake.setPower(1);
         motorIntake.setVelocity(ticksPerSec);
     }
 
     public void setTransferRPM(double rpmOut) {
-        targetRPM = rpmOut;
-        double rpmMotor = rpmOut / GEAR_RATIO;
-        double ticksPerSec = (rpmMotor / 60.0) * TICKS_PER_REV;
-        motorTransfer.setVelocity(ticksPerSec);
+        targetTransferRPM = rpmOut;
+        // The transfer doesn't need velocity control. We map 4000 RPM -> 1.0 Power.
+        motorTransfer.setPower(rpmOut / 4000.0);
     }
 
     public void stop() {
-        targetRPM = 0;
-        motorIntake.setVelocity(0);
+        targetIntakeRPM = 0;
         motorIntake.setPower(0);
-        motorIntake.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
     }
 
     public void stopTransfer() {
-        targetRPM = 0;
-        motorTransfer.setVelocity(0);
+        targetTransferRPM = 0;
         motorTransfer.setPower(0);
-        motorTransfer.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
     }
 
     public void intake_reverse(double rpm) {
@@ -117,9 +114,10 @@ public class  IntakeBiobuzz {
     }
 
     public void update() {
-        double targetTicksPerSec = (targetRPM / 60.0) * TICKS_PER_REV;
-        motorIntake.setVelocity(targetTicksPerSec);
-        motorTransfer.setVelocity(targetTicksPerSec);
+        double intakeTicks = (targetIntakeRPM / 60.0) * TICKS_PER_REV;
+        double transferTicks = (targetTransferRPM / 60.0) * TICKS_PER_REV;
+        motorIntake.setVelocity(intakeTicks);
+        motorTransfer.setVelocity(transferTicks);
     }
 
     public void intakeupdate() {

@@ -673,6 +673,7 @@ public class AutoLowStartBlue15 extends OpMode {
 
     @Override
     public void start() {
+        turela.permiteMotor();
         opModeTimer.reset();
         pathTimer.reset();
         setPathState(pathState);
