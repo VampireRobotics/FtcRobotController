@@ -61,6 +61,8 @@ public class limelightBB implements PolenSource {
     private double lockTx = 0, lockTy = 0;
     private String diagScoruri = "-";
 
+    private int ciclurisFaraLL = 0;
+
     // ---- cea mai buna bila galbena ----
     private boolean bilaVizibila = false;
     private double bilaTx = 0, bilaTy = 0, bilaTa = 0;
@@ -144,6 +146,10 @@ public class limelightBB implements PolenSource {
 
         LLResult res = limelight.getLatestResult();
         diagNull = res == null;
+        // conexiune: Limelight deconectat sau fara niciun rezultat = ciclu "orb"
+        boolean conectat;
+        try { conectat = limelight.isConnected(); } catch (Exception e) { conectat = false; }
+        ciclurisFaraLL = (conectat && res != null) ? 0 : ciclurisFaraLL + 1;
         diagValid = res != null && res.isValid();
         diagPipelineReal = res != null ? res.getPipelineIndex() : -1;
 
@@ -274,6 +280,9 @@ public class limelightBB implements PolenSource {
     public double getBilaTa()    { return bilaTa; }
 
     public int getPipeline()     { return pipelineCurent; }
+
+    /** Cate apeluri update() la rand fara Limelight conectat / fara rezultat. 0 = e ok. */
+    public int getCicluriFaraLL() { return ciclurisFaraLL; }
 
     public void stop() {
         limelight.stop();

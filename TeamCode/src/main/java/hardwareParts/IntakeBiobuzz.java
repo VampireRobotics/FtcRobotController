@@ -12,6 +12,8 @@ import com.qualcomm.robotcore.hardware.TouchSensor;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.robotcore.external.Telemetry;
+
+import autotune.GainStore;
 import senzori.RGB_indicator;
 import senzori.SenzorCuloare;
 
@@ -24,6 +26,11 @@ public class  IntakeBiobuzz {
     public static double MIN_BALL_INTERVAL = 0.1;
 
     private boolean waitingForClear = false;
+
+    public int intakenBallsCount = 0;
+    private boolean isAutoShooting = false;
+    private final ElapsedTime shootTimer = new ElapsedTime();
+    public static double AUTO_SHOOT_DURATION = 1.5; // Duration of the automatic shooting sequence
 
     // in loc de sleep(100) la FULL
     private final ElapsedTime fullBlinkTimer = new ElapsedTime();
@@ -41,9 +48,7 @@ public class  IntakeBiobuzz {
 
     public static final double TICKS_PER_REV = 28;
     public static final double GEAR_RATIO = 1;
-    private int counterBile = 0;
-
-    public static PIDFCoefficients intakePID = new PIDFCoefficients(0.01, 0.0001, 0.0, 60);
+    /** PIDF de viteza pentru transfer (RUN_USING_ENCODER). Toate 0 = ramane PIDF-ul implicit al SDK. Setat de AutoTuneTransfer. */
     public static PIDFCoefficients transferPID = new PIDFCoefficients(0, 0, 0, 0);
 
     FtcDashboard dashboard;
@@ -67,22 +72,11 @@ public class  IntakeBiobuzz {
         motorIntake.setDirection(DcMotorSimple.Direction.REVERSE);
         motorTransfer.setDirection(DcMotorSimple.Direction.REVERSE);
 
-        motorIntake.setMode(DcMotorEx.RunMode.STOP_AND_RESET_ENCODER);
-        motorIntake.setMode(DcMotorEx.RunMode.RUN_USING_ENCODER);
-        motorIntake.setZeroPowerBehavior(DcMotorEx.ZeroPowerBehavior.BRAKE);
-        motorIntake.setPIDFCoefficients(DcMotorEx.RunMode.RUN_USING_ENCODER, intakePID);
-
-        motorTransfer.setMode(DcMotorEx.RunMode.STOP_AND_RESET_ENCODER);
-        motorTransfer.setMode(DcMotorEx.RunMode.RUN_WITHOUT_ENCODER);
-        motorTransfer.setZeroPowerBehavior(DcMotorEx.ZeroPowerBehavior.BRAKE);
-
-        dashboard = FtcDashboard.getInstance();
-        dashboardTelemetry = dashboard.getTelemetry();
-
-        ballTimer.reset();
-        fullBlinkTimer.reset();
-
-        telemetry.update();
+        // transferul merge in viteza (ticks/s) cu PIDF-ul de pe hub
+        motorTransfer.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+        GainStore.applyTransfer();
+        applyTransferPIDF();
+     telemetry.update();
     }
 
     public void setIntakeRPM(double rpmOut) {
@@ -93,10 +87,22 @@ public class  IntakeBiobuzz {
         motorIntake.setVelocity(ticksPerSec);
     }
 
+    /** Trimite transferPID pe hub (doar daca a fost setat; altfel ramane cel implicit). */
+    public void applyTransferPIDF() {
+        PIDFCoefficients c = transferPID;
+        if (c.p == 0 && c.i == 0 && c.d == 0 && c.f == 0) return;
+        motorTransfer.setPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER, new PIDFCoefficients(c.p, c.i, c.d, c.f));
+    }
+
+    /** Viteza reala a transferului (RPM la arborele motorului, 28 ticks/rot), cu PIDF de viteza. */
     public void setTransferRPM(double rpmOut) {
         targetTransferRPM = rpmOut;
-        // The transfer doesn't need velocity control. We map 4000 RPM -> 1.0 Power.
-        motorTransfer.setPower(rpmOut / 4000.0);
+        double ticksPerSec = (rpmOut / GEAR_RATIO / 60.0) * TICKS_PER_REV;
+        motorTransfer.setVelocity(ticksPerSec);
+    }
+
+    public double getTransferRPM() {
+        return motorTransfer.getVelocity() / TICKS_PER_REV * 60.0 * GEAR_RATIO;
     }
 
     public void stop() {
@@ -142,6 +148,44 @@ public class  IntakeBiobuzz {
         stopper.setPosition(0.25);
         pinionLeft.setPosition(0);
         pinionRight.setPosition(0);
+    }
+
+    /**
+     * Call this repeatedly in the main TeleOp loop (while opModeIsActive).
+     * It counts incoming balls using the color sensor, triggers shoot() automatically 
+     * upon reaching 4 balls, and calls afterShoot() after AUTO_SHOOT_DURATION seconds.
+     */
+    public void manageIntakeAndShooting() {
+        if (isAutoShooting) {
+            if (shootTimer.seconds() >= AUTO_SHOOT_DURATION) {
+                isAutoShooting = false;
+                intakenBallsCount = 0;
+                afterShoot();
+            }
+            // While shooting, ignore any incoming balls
+            return; 
+        }
+
+        SenzorCuloare.CuloareArtefact detectedColor = senzorCuloare.detecteazaCuloare();
+        boolean hasBall = (detectedColor != SenzorCuloare.CuloareArtefact.NONE);
+
+        // Detect "rising edge" (the moment a ball newly enters the sensor)
+        if (hasBall && !lastHadBall) {
+            // Debounce check to prevent double-counting a single ball
+            if (ballTimer.seconds() > MIN_BALL_INTERVAL) {
+                intakenBallsCount++;
+                ballTimer.reset();
+
+                if (intakenBallsCount >= 4) {
+                    isAutoShooting = true;
+                    shootTimer.reset();
+                    shoot();
+                }
+            }
+        }
+        
+        // Update previous state for the next check
+        lastHadBall = hasBall;
     }
 
 }

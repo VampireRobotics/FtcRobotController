@@ -4,10 +4,12 @@ import com.acmerobotics.dashboard.config.Config;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.HardwareMap;
+import com.qualcomm.robotcore.hardware.VoltageSensor;
 import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.robotcore.external.Telemetry;
 
+import autotune.GainStore;
 import util.SharedAutoData;
 
 /**
@@ -135,6 +137,8 @@ public class turelaodometrieNew {
     /** Putere minima pentru a invinge frecarea cand e in afara zonei moarte. */
     public static double kS = 0.04;
     public static double MAX_POWER = 0.8;
+    /** Scaleaza puterea cu 12V/baterie, ca aceleasi castiguri sa mearga la orice tensiune. */
+    public static boolean VOLTAGE_COMP = true;
 
     /** Sub eroarea asta (grade) motorul sta; porneste din nou doar peste RESTART_ERROR_DEG. */
     public static double TOLERANCE_DEG = 1.0;
@@ -175,6 +179,7 @@ public class turelaodometrieNew {
     // ================= HARDWARE =================
     public final DcMotor motorTurela;
     public final absoluteEncoder encoder;
+    private VoltageSensor batterySensor = null;
 
     // ================= CONTROL =================
     public boolean turelaStart = false;
@@ -291,6 +296,8 @@ public class turelaodometrieNew {
         motorTurela.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         motorTurela.setDirection(DcMotorSimple.Direction.FORWARD);
         encoder = new absoluteEncoder(hw);
+        for (VoltageSensor vs : hw.getAll(VoltageSensor.class)) { batterySensor = vs; break; }
+        GainStore.applyTurret(); // castigurile salvate de AutoTuneTurret (daca exista)
 
         // dupa autonomie pastram zero-ul ei; altfel pozitia de acum inseamna drept in fata
         if (SharedAutoData.hasTurretZero) {
@@ -370,6 +377,26 @@ public class turelaodometrieNew {
         return filteredEnc;
     }
 
+    /** 12V / tensiunea bateriei (1.0 daca VOLTAGE_COMP e oprit sau senzorul nu citeste). */
+    public double voltageScale() {
+        if (!VOLTAGE_COMP || batterySensor == null) return 1.0;
+        double v = batterySensor.getVoltage();
+        return v > 1.0 ? 12.0 / v : 1.0;
+    }
+
+    // ================= ACCES PENTRU AUTO-TUNE =================
+    /** Unghiul turelei fata de robot (grade), acelasi pe care il foloseste controlerul. */
+    public double readAngleDeg() {
+        currentRelDeg = readTurretRelDeg();
+        return currentRelDeg;
+    }
+
+    /** Putere directa (pozitiv = unghiul creste); ocoleste controlerul. Doar pentru auto-tune. */
+    public void setRawPower(double u) {
+        power = Range.clip(u, -1.0, 1.0);
+        motorTurela.setPower(power * MOTOR_DIR);
+    }
+
     // ================= LOOP =================
     public void loop() {
 
@@ -440,6 +467,7 @@ public class turelaodometrieNew {
         } else if (tracking) {
             p = ff; // mentine feedforward-ul cat timp robotul se roteste
         }
+        p *= voltageScale();
         p = Range.clip(p, -MAX_POWER, MAX_POWER) * MOTOR_DIR;
 
         // protectie la limite: nu impinge mai departe in afara intervalului

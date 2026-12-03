@@ -149,6 +149,7 @@ public class teleopBioBuzz extends LinearOpMode {
         useDynamicPower = false;
 
         turela.disableSearchOdometrie();
+        turela.permiteMotor(); // dupa START turela are voie sa se miste (ca in autonomie, la start())
 
         prevLeftStickBtn = gamepad1.left_stick_button;
 
@@ -294,7 +295,7 @@ public class teleopBioBuzz extends LinearOpMode {
             else intake.stop();
 
             //==== TRANSFER ====
-            if (gamepad1.right_bumper)
+            if ( gamepad1.right_bumper)
                 intake.setTransferRPM(4000);
             else intake.setTransferRPM(0);
 

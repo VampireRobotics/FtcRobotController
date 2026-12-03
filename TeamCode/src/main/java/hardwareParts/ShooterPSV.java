@@ -15,6 +15,8 @@ import org.firstinspires.ftc.robotcore.external.Telemetry;
 
 import java.util.Iterator;
 
+import autotune.GainStore;
+
 @Config
 public class ShooterPSV {
 
@@ -37,12 +39,16 @@ public class ShooterPSV {
     public static double kS = 0.05;  // offset static (putere minima la pornire)
     public static double kV = 0.9;   // feedforward: kS + kV*(RPM/MAX_RPM) = putere motor
     public static double kP = 0.3;   // proportional: corecteaza eroarea reziduala
+    public static double kI = 0.0;   // integral (0 = oprit); setat de AutoTuneShooter doar daca e nevoie
+    public static double I_MAX = 0.15; // limita contributiei integrale (putere)
+    /** Scaleaza comanda cu 12V/baterie, ca aceleasi castiguri sa mearga la orice tensiune. */
+    public static boolean VOLTAGE_COMP = true;
 
     // minim ca să nu pice la 0 și să "moară" roata
     public static double MIN_CMD = 0.05;
 
     // ===== Constants =====
-    private static final double VEL_ALPHA = 0.1;
+    public static double VEL_ALPHA = 0.1; // filtru EMA pe RPM (setat de AutoTuneShooter)
     public static final double COAST_POWER = 0.8;
     public static double CHARLIE_KIRK = 4100; // MAX RPM TARGET
     public static double ANGLE_ADJUST = 0.05;
@@ -124,6 +130,8 @@ public class ShooterPSV {
     // DROP logic
     // ============================================================
     private boolean prevInBand = false;
+    private double integral = 0.0;
+    private long lastUpdateNs = 0;
     private long dropUntilMs = 0;
     private long lastDropMs = 0;
 
@@ -154,6 +162,8 @@ public class ShooterPSV {
         setUnghi(servoPos);
         targetAngle = servoPos;
         baseAngle = targetAngle;
+
+        GainStore.applyShooter(); // castigurile salvate de AutoTuneShooter (daca exista)
     }
 
     // ===== ready() =====
@@ -271,7 +281,22 @@ public class ShooterPSV {
         // Feedback: kP * error
         double fb = kP * errorNorm;
 
-        double cmd = ff + fb;
+        // Integral (anti-windup: limitat la I_MAX si inghetat cand comanda e saturata)
+        long nowNs = System.nanoTime();
+        double dt = (lastUpdateNs == 0) ? 0.0 : Math.min((nowNs - lastUpdateNs) / 1e9, 0.1);
+        lastUpdateNs = nowNs;
+        double iTerm = 0.0;
+        if (kI > 0) {
+            double candidate = integral + errorNorm * dt;
+            double unsat = ff + fb + kI * candidate;
+            if (unsat > 0 && unsat < 1.0) integral = candidate;
+            iTerm = Range.clip(kI * integral, -I_MAX, I_MAX);
+        } else {
+            integral = 0.0;
+        }
+
+        double cmd = ff + fb + iTerm;
+        if (VOLTAGE_COMP && batteryVoltage > 1.0) cmd *= 12.0 / batteryVoltage;
         this.POWER = Range.clip(cmd, 0, 1.0);
 
         // Drop logic based on RPM error
@@ -366,6 +391,8 @@ public class ShooterPSV {
         motorShooter.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
 
         prevInBand = ready(DROP_THRESHOLD);
+        integral = 0.0;
+        lastUpdateNs = 0;
 
         dropUntilMs = 0;
         lastDropMs = 0;
@@ -381,6 +408,8 @@ public class ShooterPSV {
 
         targetRPM = 0.0;
         POWER = 0.0;
+        integral = 0.0;
+        lastUpdateNs = 0;
 
         prevInBand = false;
         dropUntilMs = 0;
