@@ -1,0 +1,170 @@
+package autotune;
+
+import org.firstinspires.ftc.robotcore.internal.system.AppUtil;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.Map;
+
+import hardwareParts.IntakeBiobuzz;
+import hardwareParts.Sasiu;
+import hardwareParts.ShooterPSV;
+import hardwareParts.turelaodometrieNew;
+
+/**
+ * Persists auto-tuned gains on the Control Hub (/sdcard/FIRST/settings/biobuzz_gains.json) and
+ * copies them into the subsystems' @Config statics.
+ *
+ * Each section is applied once per saved version: if you change a value live in FTC Dashboard, it
+ * stays changed for the rest of the app session; a new auto-tune result replaces it.
+ * Delete the file (or a section) to go back to the defaults compiled into the code.
+ */
+public final class GainStore {
+
+    private GainStore() {}
+
+    public static final String SHOOTER = "shooter";
+    public static final String TURRET = "turret";
+    public static final String TRANSFER = "transfer";
+    public static final String DRIVE = "drive";
+
+    private static final Map<String, Long> appliedVersion = new HashMap<>();
+
+    public static File file() {
+        return new File(new File(AppUtil.FIRST_FOLDER, "settings"), "biobuzz_gains.json");
+    }
+
+    // ------------------------------------------------------------------ IO
+
+    public static synchronized JSONObject loadAll() {
+        File f = file();
+        if (!f.exists()) return new JSONObject();
+        try (InputStream in = new FileInputStream(f)) {
+            byte[] buf = new byte[(int) f.length()];
+            int off = 0, r;
+            while (off < buf.length && (r = in.read(buf, off, buf.length - off)) > 0) off += r;
+            return new JSONObject(new String(buf, 0, off, StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            return new JSONObject();   // corrupt or unreadable -> code defaults
+        }
+    }
+
+    /** Saves one mechanism's gains (and diagnostics) atomically; the previous file is kept as .bak. */
+    public static synchronized void save(String section, Map<String, Double> gains, Map<String, Double> info,
+                                         double batteryVoltage) throws IOException {
+        try {
+            JSONObject all = loadAll();
+            JSONObject sec = new JSONObject();
+            JSONObject g = new JSONObject();
+            for (Map.Entry<String, Double> e : gains.entrySet()) g.put(e.getKey(), e.getValue());
+            JSONObject inf = new JSONObject();
+            if (info != null) for (Map.Entry<String, Double> e : info.entrySet()) {
+                double v = e.getValue();
+                if (!Double.isNaN(v) && !Double.isInfinite(v)) inf.put(e.getKey(), v);
+            }
+            sec.put("gains", g);
+            sec.put("info", inf);
+            sec.put("savedAt", System.currentTimeMillis());
+            sec.put("batteryVoltage", batteryVoltage);
+            all.put(section, sec);
+
+            File f = file();
+            File dir = f.getParentFile();
+            if (dir != null && !dir.exists() && !dir.mkdirs()) throw new IOException("cannot create " + dir);
+            File tmp = new File(dir, f.getName() + ".tmp");
+            try (OutputStream out = new FileOutputStream(tmp)) {
+                out.write(all.toString(2).getBytes(StandardCharsets.UTF_8));
+                out.flush();
+            }
+            if (f.exists()) {
+                File bak = new File(dir, f.getName() + ".bak");
+                if (bak.exists()) //noinspection ResultOfMethodCallIgnored
+                    bak.delete();
+                if (!f.renameTo(bak)) throw new IOException("cannot back up " + f);
+            }
+            if (!tmp.renameTo(f)) throw new IOException("cannot write " + f);
+        } catch (org.json.JSONException e) {
+            throw new IOException(e);
+        }
+    }
+
+    /** Gains of one section, or null if never tuned. */
+    public static Map<String, Double> gains(String section) {
+        JSONObject sec = loadAll().optJSONObject(section);
+        if (sec == null) return null;
+        JSONObject g = sec.optJSONObject("gains");
+        if (g == null) return null;
+        Map<String, Double> out = new HashMap<>();
+        Iterator<String> it = g.keys();
+        while (it.hasNext()) {
+            String k = it.next();
+            double v = g.optDouble(k, Double.NaN);
+            if (!Double.isNaN(v)) out.put(k, v);
+        }
+        return out;
+    }
+
+    /** Returns the section's gains only if this saved version has not been applied yet. */
+    private static synchronized Map<String, Double> pending(String section) {
+        JSONObject sec = loadAll().optJSONObject(section);
+        if (sec == null) return null;
+        long ver = sec.optLong("savedAt", 0);
+        Long done = appliedVersion.get(section);
+        if (done != null && done == ver) return null;
+        appliedVersion.put(section, ver);
+        return gains(section);
+    }
+
+    private static double get(Map<String, Double> g, String k, double fallback) {
+        Double v = g.get(k);
+        return v == null ? fallback : v;
+    }
+
+    // ------------------------------------------------------------------ apply to subsystems
+
+    public static void applyShooter() {
+        Map<String, Double> g = pending(SHOOTER);
+        if (g == null) return;
+        ShooterPSV.kS = get(g, "kS", ShooterPSV.kS);
+        ShooterPSV.kV = get(g, "kV", ShooterPSV.kV);
+        ShooterPSV.kP = get(g, "kP", ShooterPSV.kP);
+        ShooterPSV.kI = get(g, "kI", ShooterPSV.kI);
+        ShooterPSV.VEL_ALPHA = get(g, "velAlpha", ShooterPSV.VEL_ALPHA);
+    }
+
+    public static void applyTurret() {
+        Map<String, Double> g = pending(TURRET);
+        if (g == null) return;
+        turelaodometrieNew.kP = get(g, "kP", turelaodometrieNew.kP);
+        turelaodometrieNew.kD = get(g, "kD", turelaodometrieNew.kD);
+        turelaodometrieNew.kFF = get(g, "kFF", turelaodometrieNew.kFF);
+        turelaodometrieNew.kS = get(g, "kS", turelaodometrieNew.kS);
+    }
+
+    public static void applyTransfer() {
+        Map<String, Double> g = pending(TRANSFER);
+        if (g == null) return;
+        IntakeBiobuzz.transferPID.p = get(g, "p", IntakeBiobuzz.transferPID.p);
+        IntakeBiobuzz.transferPID.i = get(g, "i", IntakeBiobuzz.transferPID.i);
+        IntakeBiobuzz.transferPID.d = get(g, "d", IntakeBiobuzz.transferPID.d);
+        IntakeBiobuzz.transferPID.f = get(g, "f", IntakeBiobuzz.transferPID.f);
+    }
+
+    public static void applyDrive() {
+        Map<String, Double> g = pending(DRIVE);
+        if (g == null) return;
+        Sasiu.DRIVE_KS = get(g, "kS", Sasiu.DRIVE_KS);
+        Sasiu.DRIVE_BALANCE = get(g, "balance", Sasiu.DRIVE_BALANCE);
+        Sasiu.HEADING_KP = get(g, "headingKp", Sasiu.HEADING_KP);
+        Sasiu.HEADING_KD = get(g, "headingKd", Sasiu.HEADING_KD);
+        Sasiu.TURN_YAW_SIGN = get(g, "turnYawSign", Sasiu.TURN_YAW_SIGN);
+    }
+}
