@@ -297,7 +297,7 @@ public class teleopBioBuzz extends LinearOpMode {
 
             //==== TRANSFER ====
             if ( gamepad1.right_bumper)
-                intake.setTransferRPM(4000);
+                intake.setTransferRPM(4750);
             else intake.setTransferRPM(0);
 
             // ===== BURST SHOOTING =====
