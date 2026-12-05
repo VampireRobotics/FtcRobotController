@@ -3,8 +3,6 @@ package teleOp;
 import static hardwareParts.ShooterPSV.ANGLE_ADJUST;
 
 import com.acmerobotics.dashboard.config.Config;
-import com.pedropathing.follower.Follower;
-import com.pedropathing.math.Pose;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
@@ -16,9 +14,6 @@ import hardwareParts.PolenDetector;
 import hardwareParts.PolenSource;
 import hardwareParts.limelightBB;
 import hardwareParts.turelaodometrieNew;
-import localization.PedroLocalization;
-import org.firstinspires.ftc.teamcode.pedro.Constants;
-import util.FieldCoords;
 
 import com.qualcomm.hardware.limelightvision.Limelight3A;
 
@@ -33,15 +28,9 @@ public class teleopBioBuzz extends LinearOpMode {
 
     public turelaodometrieNew turela;
     public CalculateTargetRPM calcRPM;
-    private boolean useDynamicPower = false;
 
     private Limelight3A limelightPose;
     private boolean limelightPoseStarted = false;
-    private static final double M_TO_IN = 39.3700787;
-
-    private Follower follower;
-    private PedroLocalization localization;
-    private Pose startPoseTeleop;
 
     long burstStartMs = 0;
     long lastShotMs = 0;
@@ -49,14 +38,12 @@ public class teleopBioBuzz extends LinearOpMode {
     static final long SHOT_PERIOD_MS = 50;
     static final long FIRST_SHOT_DELAY_MS = 100;
 
-    private boolean useLimelightTurret = false;
-    private boolean limelightStarted = false;
+    public static double INTAKE_COLLECT_RPM   = 5000;
+    public static double TRANSFER_COLLECT_RPM = 6000;
 
-    private boolean prevLeftStickBtn = false;
     private boolean prevRightBumper = false;
 
     private PolenSource llBB;
-    // true = detector neuronal (PolenDetector), false = pipeline color (limelightBB)
     public static boolean USE_NEURAL_DETECTOR = false;
     private PolenSearchDrive driveToPolen;
 
@@ -64,15 +51,15 @@ public class teleopBioBuzz extends LinearOpMode {
     public void runOpMode() throws InterruptedException {
 
         // ===== Hardware init =====
-        sasiu    = new Sasiu(hardwareMap, telemetry);
-        intake   = new IntakeBiobuzz(hardwareMap, telemetry);
-        calcRPM   = new CalculateTargetRPM();
-        shooter   = new ShooterPSV(hardwareMap, telemetry, calcRPM);
+        sasiu   = new Sasiu(hardwareMap, telemetry);
+        intake  = new IntakeBiobuzz(hardwareMap, telemetry);
+        calcRPM = new CalculateTargetRPM();
+        shooter = new ShooterPSV(hardwareMap, telemetry, calcRPM);
 
-        turela   = new turelaodometrieNew(hardwareMap);
+        turela = new turelaodometrieNew(hardwareMap);
         turela.setTelemetry(telemetry);
 
-        // ===== Limelight pose =====
+        // ===== Limelight =====
         try {
             limelightPose = hardwareMap.get(Limelight3A.class, "limelight");
             limelightPose.setPollRateHz(100);
@@ -84,53 +71,13 @@ public class teleopBioBuzz extends LinearOpMode {
             limelightPoseStarted = false;
         }
 
-        // ===== Localization =====
-        try {
-            follower = Constants.create(hardwareMap);
-
-            // valorile sunt masurate din stanga jos si convertite in sistemul nou
-            startPoseTeleop = FieldCoords.dinStangaJos(130, 26, 0);
-
-            follower.setPose(startPoseTeleop);
-
-            localization = new PedroLocalization(follower);
-
-        } catch (Exception e) {
-            follower = null;
-            localization = null;
-        }
-
-        if (localization != null) localization.setTelemetry(this.telemetry);
-
-        // ===== Pose provider for odo turret from PedroLocalization =====
-        turela.setPoseProvider(new turelaodometrieNew.PoseProvider() {
-            @Override public boolean isReady() {
-                return localization != null && localization.getPose() != null;
-            }
-            @Override public double getHeadingRad() {
-                return localization.getHeadingRad();
-            }
-            @Override public double getX() {
-                Pose p = (localization != null) ? localization.getPose() : null;
-                return (p != null) ? p.x() : 0.0;
-            }
-            @Override public double getY() {
-                Pose p = (localization != null) ? localization.getPose() : null;
-                return (p != null) ? p.y() : 0.0;
-            }
-        });
-
         turela.init();
         shooter.init();
         intake.stopper.setPosition(0.25);
 
         // ===== INIT LOOP =====
         while (!isStarted() && !isStopRequested()) {
-            if (localization != null) {
-                localization.update();
-                updateShooterFromPose();
-            }
-
+            turela.loop();
             shooter.read();
             shooter.update();
             shooter.write();
@@ -146,74 +93,29 @@ public class teleopBioBuzz extends LinearOpMode {
         shooter.off();
         shooter.setTargetRPM(0.0);
 
-        useLimelightTurret = false;
-        limelightStarted = false;
-        useDynamicPower = false;
-
         turela.disableSearchOdometrie();
-        turela.permiteMotor(); // dupa START turela are voie sa se miste (ca in autonomie, la start())
-
-        prevLeftStickBtn = gamepad1.left_stick_button;
+        turela.permiteMotor();
 
         // ===== MAIN LOOP =====
         while (opModeIsActive()) {
 
-
-            if (localization != null) localization.update();
-
-            if (limelightPoseStarted && limelightPose != null && localization != null) {
-                limelightPose.updateRobotOrientation(localization.getHeadingDeg());
-            }
-
             // ===== MODE BUTTONS =====
 
-            // CROSS = START shooter + ODO turret + dynamic power ON
+            // CROSS = START shooter + turela tracking
             if (gamepad1.crossWasPressed()) {
-                useLimelightTurret = false;
-
                 turela.disableTurelaFixa();
                 turela.enableSearchOdometrie();
-                useDynamicPower = true;
 
                 shooter.on();
                 shooter.enableAutoAngle(true);
                 shooter.autocircleAngle(false);
             }
 
-            // CIRCLE = pose reset
+            // CIRCLE = reset trim + re-enable tracking
             if (gamepad1.circleWasPressed()) {
-                useLimelightTurret = false;
-
-                Pose circlePose = FieldCoords.dinStangaJos(130, 8, Math.toRadians(180));
-
-                if (localization != null) {
-                    localization.resetPose(circlePose);
-                } else if (follower != null) {
-                    follower.setPose(circlePose);
-                }
-            }
-
-            // Toggle limelight turret with left stick button edge
-            boolean leftStickNow = gamepad1.left_stick_button;
-            boolean leftStickEdge = leftStickNow && !prevLeftStickBtn;
-            prevLeftStickBtn = leftStickNow;
-
-            if (leftStickEdge) {
-                useLimelightTurret = !useLimelightTurret;
-
-                if (useLimelightTurret) {
-                    turela.disableSearchOdometrie();
-                    turela.disableTurelaFixa();
-                    useDynamicPower = false;
-
-                    if (!limelightStarted) {
-                        limelightStarted = true;
-                    }
-                } else {
-
-                    turela.disableTurelaFixa();
-                    turela.enableSearchOdometrie();
-                }
+                turela.resetTrim();
+                turela.disableTurelaFixa();
+                turela.enableSearchOdometrie();
             }
 
             // SQUARE = STOP / reset
@@ -224,8 +126,6 @@ public class teleopBioBuzz extends LinearOpMode {
 
                 shooter.enableAutoAngle(false);
                 shooter.autocircleAngle(false);
-
-                useDynamicPower = false;
                 shooter.off();
             }
 
@@ -236,16 +136,10 @@ public class teleopBioBuzz extends LinearOpMode {
 
             // DPAD DOWN = EMERGENCY turret fix
             if (gamepad1.dpadDownWasPressed()) {
-                useLimelightTurret = false;
-
                 turela.enableTurelaFixa();
             }
 
-            // distanta + RPM din pozitie, apoi turela spre acelasi cos
-            if (localization != null) {
-                updateShooterFromPose();
-                turela.loop();
-            }
+            turela.loop();
 
             // shooter PID
             shooter.read();
@@ -256,7 +150,7 @@ public class teleopBioBuzz extends LinearOpMode {
             if (gamepad1.rightStickButtonWasPressed()) {
                 if (driveToPolen != null && driveToPolen.isActiv()) {
                     driveToPolen.disable();
-                    if (llBB != null) llBB.modBlueTag();   // revenim la pipeline-ul de tag
+                    if (llBB != null) llBB.modBlueTag();
                 } else {
                     try {
                         if (llBB == null) {
@@ -264,9 +158,7 @@ public class teleopBioBuzz extends LinearOpMode {
                                     ? new PolenDetector(hardwareMap, telemetry)
                                     : new limelightBB(hardwareMap, telemetry);
                             driveToPolen = new PolenSearchDrive(llBB);
-                            // zonele interzise sunt definite in coordonate stanga jos
-                            driveToPolen.setPoseProvider(() -> localization != null
-                                    ? FieldCoords.inStangaJos(localization.getPose()) : null);
+                            driveToPolen.setPoseProvider(() -> null);
                         }
                         driveToPolen.enable();
                     } catch (Exception e) {
@@ -289,52 +181,52 @@ public class teleopBioBuzz extends LinearOpMode {
                 sasiu.Drive(-gamepad1.left_stick_y, +gamepad1.left_stick_x, +gamepad1.right_stick_x);
             }
 
-            // ===== INTAKE =====
-            if (gamepad1.right_trigger > 0.1) {
-                //intake.setIntakeRPM(3500);
-                intake.setTransferRPM(6000);
-            }
+            // ===== DETECTIE AMPERAJ TRANSFER =====
+            boolean transferFull = intake.updateTransferDetector(intake.targetTransferRPM > 0);
 
-            if (gamepad1.left_trigger > 0.1) {
-                //intake.setIntakeRPM(-1000);
-                intake.setTransferRPM(-6000);
-            }
-
-            if (polenActiv && driveToPolen.vreaIntake()) intake.setIntakeRPM(PolenSearchDrive.INTAKE_RPM);
-
-            //if (gamepad1.right_bumper) intake.intake_reverse(1000);
-
-            //==== TRANSFER ====
-            if ( gamepad1.right_bumper)
-                intake.setTransferRPM(6000);
-            else intake.setTransferRPM(0);
-
-            if (gamepad1.left_bumper) {
-                intake.setTransferRPM(-6000);
-            }
-            if(gamepad1.optionsWasPressed()) {
-                intake.stopper.setPosition(0.25);
-            }
-
-            // ===== BURST SHOOTING =====
-            boolean rightBumperNow = gamepad1.right_bumper;
-            boolean rightBumperEdge = rightBumperNow && !prevRightBumper;
+            // ===== INTAKE + TRANSFER =====
+            boolean rightBumperNow      = gamepad1.right_bumper;
+            boolean rightBumperEdge     = rightBumperNow && !prevRightBumper;
             boolean rightBumperReleased = !rightBumperNow && prevRightBumper;
             prevRightBumper = rightBumperNow;
 
+            if (rightBumperNow) {
+                // shooting — intake.shoot() a setat deja motoarele, nu suprascriem
+            } else if (transferFull) {
+                // 4 bile detectate: intake in reverse (setat deja de updateTransferDetector)
+            } else if (gamepad1.right_trigger > 0.1) {
+                intake.setIntakeRPM(INTAKE_COLLECT_RPM);
+                intake.setTransferRPM(TRANSFER_COLLECT_RPM);
+            } else if (gamepad1.left_trigger > 0.1) {
+                intake.setIntakeRPM(-INTAKE_COLLECT_RPM);
+                intake.setTransferRPM(-TRANSFER_COLLECT_RPM);
+            } else if (gamepad1.left_bumper) {
+                intake.setIntakeRPM(-4000);
+                intake.setTransferRPM(-6000);
+            } else if (polenActiv && driveToPolen.vreaIntake()) {
+                intake.setIntakeRPM(PolenSearchDrive.INTAKE_RPM);
+                intake.setTransferRPM(TRANSFER_COLLECT_RPM);
+            } else {
+                intake.stop();
+                intake.stopTransfer();
+            }
+
+            if (gamepad1.optionsWasPressed()) {
+                intake.stopper.setPosition(0);
+            }
+
+            // ===== BURST SHOOTING =====
             if (rightBumperEdge) {
                 intake.shoot();
                 shooter.beginShootingBurst();
                 burstStartMs = System.currentTimeMillis();
-                lastShotMs = burstStartMs;
+                lastShotMs   = burstStartMs;
             }
 
             if (rightBumperNow) {
-
                 long now = System.currentTimeMillis();
                 boolean debouncePassed = (now - burstStartMs) >= FIRST_SHOT_DELAY_MS;
-                boolean periodPassed   = (now - lastShotMs) >= SHOT_PERIOD_MS;
-
+                boolean periodPassed   = (now - lastShotMs)   >= SHOT_PERIOD_MS;
                 if (debouncePassed && periodPassed && shooter.ready()) {
                     shooter.registerShotInBurst();
                     lastShotMs = now;
@@ -343,14 +235,12 @@ public class teleopBioBuzz extends LinearOpMode {
 
             if (rightBumperReleased) {
                 intake.afterShoot();
+                intake.rearmTransferDetector();
             }
 
             // ===== TELEMETRY =====
-            telemetry.addLine("=== TELEOP BLUE POLLEN SEARCH + SCORE ===");
+            telemetry.addLine("=== TELEOP BIOBUZZ ===");
             telemetry.addData("angle_adjust", ANGLE_ADJUST);
-            telemetry.addData("useLimelightTurret", useLimelightTurret);
-            telemetry.addData("limelightStarted", limelightStarted);
-            telemetry.addData("useDynamicPower", useDynamicPower);
             telemetry.addData("PolenSearchDrive", polenActiv);
             if (polenActiv) {
                 telemetry.addData("Polen vizibil", driveToPolen.bilaVizibila());
@@ -362,19 +252,10 @@ public class teleopBioBuzz extends LinearOpMode {
                 llBB.telemetrie();
             }
 
-            telemetry.addData("Turret Emergency Fix", turela.isTurelaFixaActive());
-
-            if (localization != null && localization.getPose() != null) {
-                Pose p = localization.getPose();
-                telemetry.addData("Pozitie X / Y", "%.1f / %.1f", p.x(), p.y());
-                telemetry.addData("Heading(deg)", "%.1f", Math.toDegrees(p.heading()));
-                telemetry.addData("Cos tinta X / Y", "%.2f / %.2f",
-                        calcRPM.getTargetX(), calcRPM.getTargetY());
-                telemetry.addData("In fata cosului", calcRPM.isInFataCosului());
-                telemetry.addData("Distanta posibila", calcRPM.isDistantaPosibila());
-            } else {
-                telemetry.addLine("LOCALIZARE LIPSA (vezi Constants.create)");
-            }
+            telemetry.addData("Turela rel / eroare (deg)", "%.1f / %.1f", turela.currentRelDeg, turela.turretErrorDeg);
+            telemetry.addData("Turela trim (deg)", "%.1f", turela.getManualTrim());
+            telemetry.addData("Turela tracking / fix", turela.turelaStart + " / " + turela.isTurelaFixaActive());
+            telemetry.addData("Transfer A filtrat", "%.2f (plin: %b)", intake.getTransferFilteredAmps(), transferFull);
             telemetry.addData("Dist(in)", "%.2f", calcRPM.getDistance());
             telemetry.addData("TargetRPM(raw)", "%.0f", calcRPM.getRPMRaw());
             telemetry.addData("TargetRPM(filt)", "%.0f", calcRPM.getRPM());
@@ -384,17 +265,7 @@ public class teleopBioBuzz extends LinearOpMode {
                 telemetry.addData("LL Pipeline", limelightPose.getStatus().getPipelineIndex());
             }
 
-            //shooter.printTelemetry();
             telemetry.update();
         }
-    }
-
-    /** Pozitia (sistemul nou) -> distanta si RPM in shooter, iar turela primeste acelasi cos. */
-    private void updateShooterFromPose() {
-        Pose p = localization.getPose();
-        if (p == null || useLimelightTurret) return;
-
-        shooter.updateFromPose(p.x(), p.y(), localization.getHeadingDeg(), useDynamicPower);
-        turela.setTarget(calcRPM.getTargetX(), calcRPM.getTargetY());
     }
 }

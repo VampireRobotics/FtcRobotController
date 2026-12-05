@@ -136,7 +136,7 @@ public class turelaodometrieNew {
     public static double kFF = 0.0015;
     /** Putere minima pentru a invinge frecarea cand e in afara zonei moarte. */
     public static double kS = 0.04;
-    public static double MAX_POWER = 0.8;
+    public static double MAX_POWER = 0.2;
     /** Scaleaza puterea cu 12V/baterie, ca aceleasi castiguri sa mearga la orice tensiune. */
     public static boolean VOLTAGE_COMP = true;
 
@@ -156,7 +156,7 @@ public class turelaodometrieNew {
      * false = fara cablu de encoder: rotatiile se numara din diferenta citirilor absolute, ceea ce
      * merge doar daca arborele face sub o jumatate de rotatie pe loop (turela lenta).
      */
-    public static boolean FOLOSESTE_ENCODER_MOTOR = true;
+    public static boolean FOLOSESTE_ENCODER_MOTOR = false;
     /** Encoderul motorului bar goBILDA: 28 de pasi pe rotatie. */
     public static double TICKS_MOTOR_PE_ROTATIE = 28.0;
     /** +1 / -1: sensul encoderului motorului fata de encoderul absolut (vezi "Nepotrivire encodere"). */

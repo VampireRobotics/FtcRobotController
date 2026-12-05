@@ -154,7 +154,7 @@ public class  IntakeBiobuzz {
     public void shoot() {
         setTransferRPM(6000);
         //intake_reverse(1000);
-        stopper.setPosition(0);
+        //stopper.setPosition(0);
         pinionLeft.setPosition(0.35);
         pinionRight.setPosition(0.35);
     }
@@ -162,7 +162,7 @@ public class  IntakeBiobuzz {
     public void afterShoot() {
         setIntakeRPM(0);
         setTransferRPM(0);
-        stopper.setPosition(0.25);
+        stopper.setPosition(0.17);
         pinionLeft.setPosition(0);
         pinionRight.setPosition(0);
     }
