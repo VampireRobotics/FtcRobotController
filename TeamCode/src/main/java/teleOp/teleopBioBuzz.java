@@ -292,12 +292,12 @@ public class teleopBioBuzz extends LinearOpMode {
             // ===== INTAKE =====
             if (gamepad1.right_trigger > 0.1) {
                 //intake.setIntakeRPM(3500);
-                intake.setTransferRPM(5500);
+                intake.setTransferRPM(6000);
             }
 
             if (gamepad1.left_trigger > 0.1) {
                 //intake.setIntakeRPM(-1000);
-                intake.setTransferRPM(-5500);
+                intake.setTransferRPM(-6000);
             }
 
             if (polenActiv && driveToPolen.vreaIntake()) intake.setIntakeRPM(PolenSearchDrive.INTAKE_RPM);
@@ -306,11 +306,14 @@ public class teleopBioBuzz extends LinearOpMode {
 
             //==== TRANSFER ====
             if ( gamepad1.right_bumper)
-                intake.setTransferRPM(5500);
+                intake.setTransferRPM(6000);
             else intake.setTransferRPM(0);
 
             if (gamepad1.left_bumper) {
-                intake.setTransferRPM(-5500);
+                intake.setTransferRPM(-6000);
+            }
+            if(gamepad1.optionsWasPressed()) {
+                intake.stopper.setPosition(0.25);
             }
 
             // ===== BURST SHOOTING =====
