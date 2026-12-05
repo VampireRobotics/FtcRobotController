@@ -68,6 +68,7 @@ public final class TuneRunner {
         GainStore.applyTurret();
         GainStore.applyTransfer();
         GainStore.applyDrive();
+        GainStore.applyDriveVel();
 
         while (op.opModeIsActive()) {
             op.telemetry.addLine("=== AUTO-TUNE DONE ===");
