@@ -33,6 +33,7 @@ public final class GainStore {
 
     public static final String SHOOTER = "shooter";
     public static final String TURRET = "turret";
+    public static final String INTAKE = "intake";
     public static final String TRANSFER = "transfer";
     public static final String DRIVE = "drive";
 
@@ -147,6 +148,15 @@ public final class GainStore {
         turelaodometrieNew.kD = get(g, "kD", turelaodometrieNew.kD);
         turelaodometrieNew.kFF = get(g, "kFF", turelaodometrieNew.kFF);
         turelaodometrieNew.kS = get(g, "kS", turelaodometrieNew.kS);
+    }
+
+    public static void applyIntake() {
+        Map<String, Double> g = pending(INTAKE);
+        if (g == null) return;
+        IntakeBiobuzz.intakePID.p = get(g, "p", IntakeBiobuzz.intakePID.p);
+        IntakeBiobuzz.intakePID.i = get(g, "i", IntakeBiobuzz.intakePID.i);
+        IntakeBiobuzz.intakePID.d = get(g, "d", IntakeBiobuzz.intakePID.d);
+        IntakeBiobuzz.intakePID.f = get(g, "f", IntakeBiobuzz.intakePID.f);
     }
 
     public static void applyTransfer() {

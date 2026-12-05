@@ -127,8 +127,8 @@ public class turelaodometrieNew {
      * Limitele mecanice (grade fata de robot) ca sa nu se rasuceasca cablurile.
      * Cursa totala: 270 grade, adica 135 de fiecare parte fata de pozitia drept in fata.
      */
-    public static double MIN_REL_DEG = -135.0;
-    public static double MAX_REL_DEG = 135.0;
+    public static double MIN_REL_DEG = -180.0;
+    public static double MAX_REL_DEG = 180.0;
 
     public static double kP = 0.02;
     public static double kD = 0.0008;

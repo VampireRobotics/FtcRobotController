@@ -12,6 +12,7 @@ import com.qualcomm.robotcore.hardware.TouchSensor;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.robotcore.external.Telemetry;
+import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
 
 import autotune.GainStore;
 import senzori.RGB_indicator;
@@ -42,14 +43,25 @@ public class  IntakeBiobuzz {
     public Servo pinionRight;
     public Servo stopper;
     public Servo servoll;
+    public Servo servoFlower;
     public SenzorCuloare senzorCuloare;
     public RGB_indicator RGB_indicator;
     public TouchSensor Touch;
-
     public static final double TICKS_PER_REV = 28;
     public static final double GEAR_RATIO = 1;
+    /** PIDF de viteza pentru intake (RUN_USING_ENCODER). Toate 0 = ramane PIDF-ul implicit al SDK. Setat de AutoTuneIntake. */
+    public static PIDFCoefficients intakePID = new PIDFCoefficients(0, 0, 0, 0);
     /** PIDF de viteza pentru transfer (RUN_USING_ENCODER). Toate 0 = ramane PIDF-ul implicit al SDK. Setat de AutoTuneTransfer. */
     public static PIDFCoefficients transferPID = new PIDFCoefficients(0, 0, 0, 0);
+
+    // ===== Detectie "robot plin" din curentul motorului de transfer =====
+    public static double TRANSFER_FULL_AMPS = 4.0;
+    public static long TRANSFER_HOLD_MS = 250;
+    public static long TRANSFER_INRUSH_MS = 350;
+    public static double TRANSFER_HYST_AMPS = 0.5;
+    public static double TRANSFER_EMA_ALPHA = 0.35;
+    public static double TRANSFER_FULL_REVERSE_RPM = 1000;
+    private final IntakeCurrentDetector transferDetector = new IntakeCurrentDetector();
 
     FtcDashboard dashboard;
     Telemetry dashboardTelemetry;
@@ -72,29 +84,34 @@ public class  IntakeBiobuzz {
         motorIntake.setDirection(DcMotorSimple.Direction.REVERSE);
         motorTransfer.setDirection(DcMotorSimple.Direction.REVERSE);
 
-        // transferul merge in viteza (ticks/s) cu PIDF-ul de pe hub
+        motorIntake.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
         motorTransfer.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+
+        GainStore.applyIntake();
+        applyIntakePIDF();
         GainStore.applyTransfer();
         applyTransferPIDF();
-     telemetry.update();
+        telemetry.update();
     }
 
     public void setIntakeRPM(double rpmOut) {
         targetIntakeRPM = rpmOut;
-        double rpmMotor = rpmOut / GEAR_RATIO;
-        double ticksPerSec = (rpmMotor / 60.0) * TICKS_PER_REV;
-        motorIntake.setPower(1);
+        double ticksPerSec = (rpmOut / GEAR_RATIO / 60.0) * TICKS_PER_REV;
         motorIntake.setVelocity(ticksPerSec);
     }
 
-    /** Trimite transferPID pe hub (doar daca a fost setat; altfel ramane cel implicit). */
+    public void applyIntakePIDF() {
+        PIDFCoefficients c = intakePID;
+        if (c.p == 0 && c.i == 0 && c.d == 0 && c.f == 0) return;
+        motorIntake.setPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER, new PIDFCoefficients(c.p, c.i, c.d, c.f));
+    }
+
     public void applyTransferPIDF() {
         PIDFCoefficients c = transferPID;
         if (c.p == 0 && c.i == 0 && c.d == 0 && c.f == 0) return;
         motorTransfer.setPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER, new PIDFCoefficients(c.p, c.i, c.d, c.f));
     }
 
-    /** Viteza reala a transferului (RPM la arborele motorului, 28 ticks/rot), cu PIDF de viteza. */
     public void setTransferRPM(double rpmOut) {
         targetTransferRPM = rpmOut;
         double ticksPerSec = (rpmOut / GEAR_RATIO / 60.0) * TICKS_PER_REV;
@@ -136,10 +153,10 @@ public class  IntakeBiobuzz {
 
     public void shoot() {
         setTransferRPM(6000);
-        intake_reverse(1000);
+        //intake_reverse(1000);
         stopper.setPosition(0);
-        pinionLeft.setPosition(1);
-        pinionRight.setPosition(1);
+        pinionLeft.setPosition(0.35);
+        pinionRight.setPosition(0.35);
     }
 
     public void afterShoot() {
@@ -151,8 +168,40 @@ public class  IntakeBiobuzz {
     }
 
     /**
+     * Citeste curentul motorului de transfer si actualizeaza detectorul.
+     * Cand transferul detecteaza 4 bile (curent ridicat constant), porneste intake-ul in reverse.
+     * Apeleaza in fiecare loop cat timp transferul merge inainte.
+     *
+     * @param transferActive true cat timp transferul merge in directie pozitiva
+     * @return true cand s-au detectat 4 bile (ramane true pana la rearmTransferDetector())
+     */
+    public boolean updateTransferDetector(boolean transferActive) {
+        transferDetector.fullAmps = TRANSFER_FULL_AMPS;
+        transferDetector.holdMs = TRANSFER_HOLD_MS;
+        transferDetector.inrushMs = TRANSFER_INRUSH_MS;
+        transferDetector.hystAmps = TRANSFER_HYST_AMPS;
+        transferDetector.emaAlpha = TRANSFER_EMA_ALPHA;
+
+        double amps = motorTransfer.getCurrent(CurrentUnit.AMPS);
+        transferDetector.update(amps, System.currentTimeMillis(), transferActive);
+
+        if (transferDetector.isFull()) {
+            intake_reverse(TRANSFER_FULL_REVERSE_RPM);
+        }
+        return transferDetector.isFull();
+    }
+
+    public double getTransferFilteredAmps() {
+        return transferDetector.getFiltered();
+    }
+
+    public void rearmTransferDetector() {
+        transferDetector.rearm();
+    }
+
+    /**
      * Call this repeatedly in the main TeleOp loop (while opModeIsActive).
-     * It counts incoming balls using the color sensor, triggers shoot() automatically 
+     * It counts incoming balls using the color sensor, triggers shoot() automatically
      * upon reaching 4 balls, and calls afterShoot() after AUTO_SHOOT_DURATION seconds.
      */
     public void manageIntakeAndShooting() {
@@ -162,16 +211,13 @@ public class  IntakeBiobuzz {
                 intakenBallsCount = 0;
                 afterShoot();
             }
-            // While shooting, ignore any incoming balls
             return; 
         }
 
         SenzorCuloare.CuloareArtefact detectedColor = senzorCuloare.detecteazaCuloare();
         boolean hasBall = (detectedColor != SenzorCuloare.CuloareArtefact.NONE);
 
-        // Detect "rising edge" (the moment a ball newly enters the sensor)
         if (hasBall && !lastHadBall) {
-            // Debounce check to prevent double-counting a single ball
             if (ballTimer.seconds() > MIN_BALL_INTERVAL) {
                 intakenBallsCount++;
                 ballTimer.reset();
@@ -183,8 +229,7 @@ public class  IntakeBiobuzz {
                 }
             }
         }
-        
-        // Update previous state for the next check
+
         lastHadBall = hasBall;
     }
 

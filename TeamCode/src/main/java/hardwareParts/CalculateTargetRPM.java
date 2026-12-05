@@ -7,41 +7,21 @@ import util.FieldCoords;
 /**
  * Distanta -> RPM pentru BIOBUZZ (aruncare in CELL-ul ridicat al HIVE-ului).
  *
- * Doua moduri (din Dashboard, FOLOSESTE_TABEL):
- *   false = RPM calculat din traiectorie. E doar un PUNCT DE PLECARE: depinde de parametrii
- *           robotului de mai jos, care trebuie masurati.
- *   true  = RPM interpolat din tabelul distIn / rpm, dupa ce l-ai calibrat pe teren.
- *
+ * RPM-ul este mereu interpolat din tabelul distIn / rpm.
  * Calibrare: pune RPM_MANUAL > 0, trage din mai multe distante, noteaza perechile
- * (Dist(in), RPM care intra) in tabel, apoi RPM_MANUAL = 0 si FOLOSESTE_TABEL = true.
+ * (Dist(in), RPM care intra) in tabel, apoi RPM_MANUAL = 0.
  */
 @Config
 public class CalculateTargetRPM {
-
-    // ===== Geometria sezonului (manual TU11, Figura 9-10), inch =====
-    /** Marginea de jos / de sus a deschiderii CELL-ului ridicat, deasupra placilor. */
     public static double DESCHIDERE_JOS_IN = 53.5;
     public static double DESCHIDERE_SUS_IN = 65.6;
-
-    // ===== Robotul: din CAD, cu exceptia unghiurilor si a eficientei =====
-    /** Axul rotii de shooter e la 244 mm (9.6 in); bila iese cu ~1.4 in mai sus. ESTIMAT. */
     public static double INALTIME_LANSARE_IN = 11.0;
-    /** Roata de shooter goBILDA 72 mm (3614-0014-0072), transmisie 1:1 de la motor. */
     public static double DIAMETRU_ROATA_IN = 2.83;
-    /** Viteza bilei / viteza la periferia rotii. Creste valoarea daca bila trece peste cos. */
     public static double EFICIENTA = 0.45;
-    /** Unghiul de iesire fata de orizontala cand hood-ul e pe ANGLE_NEAR (sub DIST_APROAPE_IN). */
     public static double UNGHI_APROAPE_DEG = 70.0;
-    /** Unghiul de iesire cand hood-ul e pe ANGLE_MID. */
     public static double UNGHI_MEDIU_DEG = 60.0;
-    /** Pragul dintre cele doua unghiuri; acelasi cu cel din ShooterPSV. */
     public static double DIST_APROAPE_IN = 44.0;
-
-    // ===== Reglaje =====
-    public static boolean FOLOSESTE_TABEL = false;
-    /** > 0: ignora calculul si foloseste acest RPM (pentru calibrare). */
     public static double RPM_MANUAL = 0.0;
-    /** Corectie adaugata la RPM-ul calculat sau din tabel. */
     public static double RPM_OFFSET = 0.0;
 
     /**
@@ -52,8 +32,7 @@ public class CalculateTargetRPM {
             24, 36, 43.9, 44, 54, 64, 76, 88, 100, 108
     };
 
-    public static double[] rpm = {
-            3506, 3091, 3151, 3486, 3355, 3379, 3475, 3598, 3733, 3824
+    public static double[] rpm = {2500, 2600, 2700, 2800, 2900, 3000, 3100, 3200, 3300, 3400
     };
 
     private static final double G_IN_S2 = 386.09;
@@ -97,14 +76,13 @@ public class CalculateTargetRPM {
         double dy = tyTP - yTP;
         distanceRPM = Math.hypot(dx, dy);
 
-        double calculat = rpmDinTraiectorie(distanceRPM);
-        distantaPosibila = calculat > 0;
+        distantaPosibila = rpmDinTraiectorie(distanceRPM) > 0;
 
         if (RPM_MANUAL > 0) {
             rpmRaw = RPM_MANUAL;
         } else {
-            double baza = FOLOSESTE_TABEL ? lookupInterpolated(distanceRPM) : calculat;
-            rpmRaw = baza > 0 ? baza + RPM_OFFSET : 0.0;
+            double baza = lookupInterpolated(distanceRPM);
+            rpmRaw = baza + RPM_OFFSET;
         }
 
         // filtru anti-jitter (prima valoare intra direct, fara rampa de la 0)

@@ -41,7 +41,7 @@ import util.SharedAutoData;
 @Autonomous(name = "AutoBioBuzzCurent")
 public class AutoBioBuzzCurent extends OpMode {
 
-    // ===== Detectie "intake plin" din curent (calibreaza cu telemetria "intake A") =====
+    // ===== Detectie "robot plin" din curentul transferului (calibreaza cu telemetria "transfer A") =====
     public static double FULL_AMPS = 4.0;
     public static long HOLD_MS = 250;
     public static long INRUSH_MS = 350;
@@ -49,6 +49,8 @@ public class AutoBioBuzzCurent extends OpMode {
     public static double EMA_ALPHA = 0.35;
     /** Intake-ul merge tot timpul cat cautam (nu doar cand cere colectorul): curentul e relevant continuu. */
     public static boolean INTAKE_SEMPRE_PORNIT = true;
+    /** RPM transfer in timpul colectarii pentru detecția de curent. */
+    public static double TRANSFER_COLLECT_RPM = 3000;
 
     // ===== Cautare / esec =====
     public static boolean STRANGE_POLEN = true;
@@ -200,6 +202,7 @@ public class AutoBioBuzzCurent extends OpMode {
     private void mergiLaParcare() {
         if (colector != null) colector.stop();
         intake.stop();
+        intake.stopTransfer();
         setPathState(PathState.PARKING);
     }
 
@@ -212,11 +215,14 @@ public class AutoBioBuzzCurent extends OpMode {
         return limelight == null || limelight.getCicluriFaraLL() >= LL_CICLURI_PIERDUT;
     }
 
-    /** Intake pornit + citirea curentului; true daca intake-ul e "plin". */
+    /** Intake pornit + transferul pornit + citirea curentului transferului; true cand s-au detectat 4 bile. */
     private boolean intakePlin() {
         if (INTAKE_SEMPRE_PORNIT) intake.setIntakeRPM(ColectorPolenAuto.INTAKE_RPM);
         else if (colector != null && colector.vreaIntake()) intake.setIntakeRPM(ColectorPolenAuto.INTAKE_RPM);
         else intake.stop();
+
+        // Transferul trebuie sa mearga ca sa poata fi detectat curentul
+        intake.setTransferRPM(TRANSFER_COLLECT_RPM);
 
         detector.fullAmps = FULL_AMPS;
         detector.holdMs = HOLD_MS;
@@ -224,10 +230,17 @@ public class AutoBioBuzzCurent extends OpMode {
         detector.hystAmps = HIST_AMPS;
         detector.emaAlpha = EMA_ALPHA;
 
-        ampsBrut = intake.motorIntake.getCurrent(CurrentUnit.AMPS);
-        boolean activ = INTAKE_SEMPRE_PORNIT || (colector != null && colector.vreaIntake());
-        detector.update(ampsBrut, System.currentTimeMillis(), activ);
-        return detector.isFull();
+        // Citim curentul TRANSFERULUI (nu intake-ului): spike = 4 bile in robot
+        ampsBrut = intake.motorTransfer.getCurrent(CurrentUnit.AMPS);
+        boolean transferActiv = intake.targetTransferRPM > 0;
+        detector.update(ampsBrut, System.currentTimeMillis(), transferActiv);
+
+        boolean plin = detector.isFull();
+        if (plin) {
+            // 4 bile detectate: oprim intake-ul si il punem in reverse ca sa nu mai intre bile
+            intake.intake_reverse(ColectorPolenAuto.INTAKE_RPM);
+        }
+        return plin;
     }
 
     private void pornesteCautarea() {
@@ -250,6 +263,7 @@ public class AutoBioBuzzCurent extends OpMode {
                     || (colector != null && colector.getBilePrinse() > 0);
             if (colector != null) colector.stop();
             intake.stop();
+            intake.stopTransfer();
             if (avem) setPathState(PathState.DRIVE_TO_SHOOT);
             else mergiLaParcare();
         }
@@ -356,6 +370,7 @@ public class AutoBioBuzzCurent extends OpMode {
                 if (!stateEntered) {
                     if (colector != null) colector.stop();
                     intake.stop();
+                    intake.stopTransfer();
                     follower.follow(drumSpre(shootPose));
                     stateEntered = true;
                 }
@@ -497,8 +512,8 @@ public class AutoBioBuzzCurent extends OpMode {
         telemetry.addData("state", pathState);
         telemetry.addData("timp ramas", "%.1f", timpRamas());
         telemetry.addData("x / y / heading", "%.1f / %.1f / %.1f", p.x(), p.y(), Math.toDegrees(p.heading()));
-        telemetry.addData("intake A brut / filtrat", "%.2f / %.2f (prag %.1f)", ampsBrut, detector.getFiltered(), FULL_AMPS);
-        telemetry.addData("intake plin", detector.isFull());
+        telemetry.addData("transfer A brut / filtrat", "%.2f / %.2f (prag %.1f)", ampsBrut, detector.getFiltered(), FULL_AMPS);
+        telemetry.addData("robot plin (4 bile)", detector.isFull());
         telemetry.addData("esecuri / fallback idx", esecuri + " / " + fallbackIdx);
         telemetry.addData("LL cicluri fara semnal", limelight != null ? limelight.getCicluriFaraLL() : -1);
         if (colector != null) {

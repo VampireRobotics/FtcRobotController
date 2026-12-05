@@ -32,7 +32,7 @@ public class teleopBioBuzz extends LinearOpMode {
     public ShooterPSV shooter;
 
     public turelaodometrieNew turela;
-    public CalculateTargetRPM calcRPM;       // pentru shooter
+    public CalculateTargetRPM calcRPM;
     private boolean useDynamicPower = false;
 
     private Limelight3A limelightPose;
@@ -122,6 +122,7 @@ public class teleopBioBuzz extends LinearOpMode {
 
         turela.init();
         shooter.init();
+        intake.stopper.setPosition(0.25);
 
         // ===== INIT LOOP =====
         while (!isStarted() && !isStopRequested()) {
@@ -289,16 +290,28 @@ public class teleopBioBuzz extends LinearOpMode {
             }
 
             // ===== INTAKE =====
-            if (gamepad1.right_trigger > 0.1) intake.setIntakeRPM(1000);
-            else if (gamepad1.left_trigger > 0.1) intake.setIntakeRPM(-1000);
-            else if (polenActiv && driveToPolen.vreaIntake()) intake.setIntakeRPM(PolenSearchDrive.INTAKE_RPM);
-            else if (gamepad1.right_bumper) intake.intake_reverse(1000);
-            else intake.stop();
+            if (gamepad1.right_trigger > 0.1) {
+                //intake.setIntakeRPM(3500);
+                intake.setTransferRPM(5500);
+            }
+
+            if (gamepad1.left_trigger > 0.1) {
+                //intake.setIntakeRPM(-1000);
+                intake.setTransferRPM(-5500);
+            }
+
+            if (polenActiv && driveToPolen.vreaIntake()) intake.setIntakeRPM(PolenSearchDrive.INTAKE_RPM);
+
+            //if (gamepad1.right_bumper) intake.intake_reverse(1000);
 
             //==== TRANSFER ====
             if ( gamepad1.right_bumper)
-                intake.setTransferRPM(4750);
+                intake.setTransferRPM(5500);
             else intake.setTransferRPM(0);
+
+            if (gamepad1.left_bumper) {
+                intake.setTransferRPM(-5500);
+            }
 
             // ===== BURST SHOOTING =====
             boolean rightBumperNow = gamepad1.right_bumper;
