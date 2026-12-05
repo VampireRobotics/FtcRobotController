@@ -36,6 +36,7 @@ public final class GainStore {
     public static final String INTAKE = "intake";
     public static final String TRANSFER = "transfer";
     public static final String DRIVE = "drive";
+    public static final String DRIVE_VEL = "driveVel";
 
     private static final Map<String, Long> appliedVersion = new HashMap<>();
 
@@ -176,5 +177,17 @@ public final class GainStore {
         Sasiu.HEADING_KP = get(g, "headingKp", Sasiu.HEADING_KP);
         Sasiu.HEADING_KD = get(g, "headingKd", Sasiu.HEADING_KD);
         Sasiu.TURN_YAW_SIGN = get(g, "turnYawSign", Sasiu.TURN_YAW_SIGN);
+    }
+
+    public static void applyDriveVel() {
+        Map<String, Double> g = pending(DRIVE_VEL);
+        if (g == null) return;
+        Sasiu.DRIVE_MAX_TPS = get(g, "driveMaxTps", Sasiu.DRIVE_MAX_TPS);
+        Sasiu.VEL_F_LF = get(g, "fLF", Sasiu.VEL_F_LF);
+        Sasiu.VEL_F_LR = get(g, "fLR", Sasiu.VEL_F_LR);
+        Sasiu.VEL_F_RF = get(g, "fRF", Sasiu.VEL_F_RF);
+        Sasiu.VEL_F_RR = get(g, "fRR", Sasiu.VEL_F_RR);
+        Sasiu.VEL_P_FRAC = get(g, "pFrac", Sasiu.VEL_P_FRAC);
+        Sasiu.VEL_I_FRAC = get(g, "iFrac", Sasiu.VEL_I_FRAC);
     }
 }

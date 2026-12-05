@@ -3,7 +3,9 @@ package hardwareParts;
 import com.acmerobotics.dashboard.config.Config;
 import com.qualcomm.hardware.rev.RevHubOrientationOnRobot;
 import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
+import com.qualcomm.robotcore.hardware.PIDFCoefficients;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.hardware.IMU;
 import com.qualcomm.robotcore.util.Range;
@@ -36,6 +38,21 @@ public class Sasiu {
     /** Montarea Control Hub-ului pe robot (pentru IMU). */
     public static RevHubOrientationOnRobot.LogoFacingDirection IMU_LOGO = RevHubOrientationOnRobot.LogoFacingDirection.FORWARD;
     public static RevHubOrientationOnRobot.UsbFacingDirection IMU_USB = RevHubOrientationOnRobot.UsbFacingDirection.UP;
+
+    // ===== Velocity mode (SDK RUN_USING_ENCODER per wheel; set by AutoTuneDriveVel) =====
+    /** Switch: true = wheels follow a target speed (needs a saved AutoTuneDriveVel); false = raw power (old behaviour). */
+    public static boolean VELOCITY_MODE = false;
+    /** Wheel speed (ticks/s) that a full stick command maps to. 0 = never tuned -> velocity mode is ignored. */
+    public static double DRIVE_MAX_TPS = 0.0;
+    /** Per-wheel hub F (= 32767 / that wheel's max ticks/s), order lf, lr, rf, rr. */
+    public static double VEL_F_LF = 0.0, VEL_F_LR = 0.0, VEL_F_RF = 0.0, VEL_F_RR = 0.0;
+    /** P = VEL_P_FRAC * F, I = VEL_I_FRAC * P. */
+    public static double VEL_P_FRAC = 0.1;
+    public static double VEL_I_FRAC = 0.1;
+
+    private boolean velApplied = false;
+    private double appliedPFrac = Double.NaN, appliedIFrac = Double.NaN;
+    private double appliedF0 = Double.NaN, appliedF1 = Double.NaN, appliedF2 = Double.NaN, appliedF3 = Double.NaN;
 
     private double speed = 0.85;// 1.75
     public Telemetry telemetry;
@@ -72,6 +89,7 @@ public class Sasiu {
         leftRear.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
 
         GainStore.applyDrive(); // calibrarea salvata de AutoTuneDrive (daca exista)
+        GainStore.applyDriveVel(); // PIDF de viteza salvat de AutoTuneDriveVel (daca exista)
 
        /*pinionLeft = hardwaremap.get(Servo.class, "pinionLeft");
        pinionRight = hardwaremap.get(Servo.class, "pinionRight");*/
@@ -144,6 +162,7 @@ public class Sasiu {
 
     /** Puteri direct pe roti (dupa kS si echilibru); folosit si de AutoTuneDrive. */
     public void setWheelPowers(double lf, double lr, double rf, double rr) {
+        if (velApplied) leaveVelocityMode();
         double left = 1.0 - DRIVE_BALANCE, right = 1.0 + DRIVE_BALANCE;
         leftFront.setPower(shape(lf, left));
         leftRear.setPower(shape(lr, left));
@@ -164,7 +183,60 @@ public class Sasiu {
         double rf = (forward - strafe - turn) / denominator * speed;
         double rr = (forward + strafe - turn) / denominator * speed;
 
-        setWheelPowers(lf, lr, rf, rr);
+        if (velocityActive()) setWheelVelocities(lf, lr, rf, rr);
+        else {
+            if (velApplied) leaveVelocityMode();
+            setWheelPowers(lf, lr, rf, rr);
+        }
+    }
+
+    /** True only when the switch is on AND a tuned velocity calibration exists (otherwise stay on raw power). */
+    public static boolean velocityActive() {
+        return VELOCITY_MODE && DRIVE_MAX_TPS > 100
+                && VEL_F_LF > 0 && VEL_F_LR > 0 && VEL_F_RF > 0 && VEL_F_RR > 0;
+    }
+
+    private DcMotorEx[] wheelsEx() {
+        return new DcMotorEx[]{(DcMotorEx) leftFront, (DcMotorEx) leftRear, (DcMotorEx) rightFront, (DcMotorEx) rightRear};
+    }
+
+    /** Writes the tuned velocity PIDF to the four wheels (only when a value changed). */
+    private void applyVelocityPidf() {
+        if (appliedPFrac == VEL_P_FRAC && appliedIFrac == VEL_I_FRAC && appliedF0 == VEL_F_LF
+                && appliedF1 == VEL_F_LR && appliedF2 == VEL_F_RF && appliedF3 == VEL_F_RR) return;
+        double[] f = {VEL_F_LF, VEL_F_LR, VEL_F_RF, VEL_F_RR};
+        DcMotorEx[] w = wheelsEx();
+        for (int k = 0; k < 4; k++) {
+            double p = VEL_P_FRAC * f[k];
+            w[k].setPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER,
+                    new PIDFCoefficients(p, VEL_I_FRAC * p, 0, f[k]));
+        }
+        appliedPFrac = VEL_P_FRAC; appliedIFrac = VEL_I_FRAC;
+        appliedF0 = VEL_F_LF; appliedF1 = VEL_F_LR; appliedF2 = VEL_F_RF; appliedF3 = VEL_F_RR;
+    }
+
+    /** Wheel commands in -1..1 (same meaning as power) -> target speed through the hub velocity loop. */
+    public void setWheelVelocities(double lf, double lr, double rf, double rr) {
+        if (!velApplied) {
+            for (DcMotorEx m : wheelsEx()) m.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+            velApplied = true;
+        }
+        applyVelocityPidf();
+        double[] cmd = {lf, lr, rf, rr};
+        DcMotorEx[] w = wheelsEx();
+        for (int k = 0; k < 4; k++) {
+            double c = Range.clip(cmd[k], -1.0, 1.0);
+            w[k].setVelocity(c * DRIVE_MAX_TPS);
+        }
+    }
+
+    private void leaveVelocityMode() {
+        for (DcMotorEx m : wheelsEx()) {
+            m.setVelocity(0);
+            m.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+            m.setPower(0);
+        }
+        velApplied = false;
     }
 
 }
