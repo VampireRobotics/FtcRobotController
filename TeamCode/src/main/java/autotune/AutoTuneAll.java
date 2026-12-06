@@ -11,6 +11,6 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 public class AutoTuneAll extends LinearOpMode {
     @Override
     public void runOpMode() throws InterruptedException {
-        TuneRunner.run(this, new IntakeTune(), new TransferTune(), new ShooterTune(), new TurretTune(), new DriveTune());
+        TuneRunner.run(this, new IntakeTune(), new TransferTune(), new ShooterTune(), new TurretTune(), new DriveVelocityTune());
     }
 }

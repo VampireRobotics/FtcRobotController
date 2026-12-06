@@ -27,5 +27,5 @@ public class absoluteEncoder {
     }
 
     public double getVoltage() { return voltage; }
-    public double getAngle()   { return (int)angle; }
+    public double getAngle()   { return angle; }
 }

@@ -41,7 +41,7 @@ public class Sasiu {
 
     // ===== Velocity mode (SDK RUN_USING_ENCODER per wheel; set by AutoTuneDriveVel) =====
     /** Switch: true = wheels follow a target speed (needs a saved AutoTuneDriveVel); false = raw power (old behaviour). */
-    public static boolean VELOCITY_MODE = false;
+    public static boolean VELOCITY_MODE = true;
     /** Wheel speed (ticks/s) that a full stick command maps to. 0 = never tuned -> velocity mode is ignored. */
     public static double DRIVE_MAX_TPS = 0.0;
     /** Per-wheel hub F (= 32767 / that wheel's max ticks/s), order lf, lr, rf, rr. */

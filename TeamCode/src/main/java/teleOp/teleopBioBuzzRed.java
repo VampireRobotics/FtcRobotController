@@ -134,6 +134,7 @@ public class teleopBioBuzzRed extends LinearOpMode {
         limelightStarted = false;
         useDynamicPower = false;
 
+        turela.permiteMotor();
         turela.disableSearchOdometrie();
         prevLeftStickBtn = gamepad1.left_stick_button;
 
@@ -273,6 +274,12 @@ public class teleopBioBuzzRed extends LinearOpMode {
 
             if (gamepad1.rightBumperWasReleased()) {
                 intake.afterShoot();
+                intake.rearmTransferDetector();
+                shooter.endShootingBurst();
+            }
+
+            if (gamepad1.leftBumperWasPressed()) {
+                intake.toggleFlower();
             }
 
             telemetry.addLine("=== TELEOP RED ===");

@@ -47,6 +47,11 @@ public class  IntakeBiobuzz {
     public SenzorCuloare senzorCuloare;
     public RGB_indicator RGB_indicator;
     public TouchSensor Touch;
+    public static final double FLOWER_DOWN = 0.0;
+    public static final double FLOWER_UP   = 0.35;
+
+    private boolean flowerIsDown = false;
+
     public static final double TICKS_PER_REV = 28;
     public static final double GEAR_RATIO = 1;
     /** PIDF de viteza pentru intake (RUN_USING_ENCODER). Toate 0 = ramane PIDF-ul implicit al SDK. Setat de AutoTuneIntake. */
@@ -77,6 +82,7 @@ public class  IntakeBiobuzz {
         pinionLeft = hardwaremap.get(Servo.class, "pinionLeft");
         pinionRight = hardwaremap.get(Servo.class, "pinionRight");
         stopper = hardwaremap.get(Servo.class, "stopper");
+        servoFlower = hardwaremap.get(Servo.class, "servoFlower");
         Touch = hardwaremap.get(TouchSensor.class, "senzorTouch");
         senzorCuloare = new SenzorCuloare(hardwaremap, telemetry);
         RGB_indicator = new RGB_indicator(hardwaremap);
@@ -91,7 +97,26 @@ public class  IntakeBiobuzz {
         applyIntakePIDF();
         GainStore.applyTransfer();
         applyTransferPIDF();
+
+        servoFlower.setPosition(FLOWER_UP);
+        flowerIsDown = false;
+
         telemetry.update();
+    }
+
+    public void flowerDown() {
+        servoFlower.setPosition(FLOWER_DOWN);
+        flowerIsDown = true;
+    }
+
+    public void flowerUp() {
+        servoFlower.setPosition(FLOWER_UP);
+        flowerIsDown = false;
+    }
+
+    public void toggleFlower() {
+        if (flowerIsDown) flowerUp();
+        else flowerDown();
     }
 
     public void setIntakeRPM(double rpmOut) {
@@ -124,12 +149,12 @@ public class  IntakeBiobuzz {
 
     public void stop() {
         targetIntakeRPM = 0;
-        motorIntake.setPower(0);
+        motorIntake.setVelocity(0);
     }
 
     public void stopTransfer() {
         targetTransferRPM = 0;
-        motorTransfer.setPower(0);
+        motorTransfer.setVelocity(0);
     }
 
     public void intake_reverse(double rpm) {
@@ -187,6 +212,7 @@ public class  IntakeBiobuzz {
 
         if (transferDetector.isFull()) {
             intake_reverse(TRANSFER_FULL_REVERSE_RPM);
+            RGB_indicator.light_red();
         }
         return transferDetector.isFull();
     }
@@ -197,6 +223,7 @@ public class  IntakeBiobuzz {
 
     public void rearmTransferDetector() {
         transferDetector.rearm();
+        RGB_indicator.light_off();
     }
 
     /**

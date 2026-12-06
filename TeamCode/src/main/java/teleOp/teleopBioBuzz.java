@@ -236,6 +236,7 @@ public class teleopBioBuzz extends LinearOpMode {
             if (rightBumperReleased) {
                 intake.afterShoot();
                 intake.rearmTransferDetector();
+                shooter.endShootingBurst();
             }
 
             // ===== TELEMETRY =====

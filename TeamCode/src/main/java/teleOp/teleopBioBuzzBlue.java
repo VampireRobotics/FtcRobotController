@@ -241,6 +241,11 @@ public class teleopBioBuzzBlue extends LinearOpMode {
             if (gamepad1.rightBumperWasReleased()) {
                 intake.afterShoot();
                 intake.rearmTransferDetector();
+                shooter.endShootingBurst();
+            }
+
+            if (gamepad1.leftBumperWasPressed()) {
+                intake.toggleFlower();
             }
 
             boolean stickMiscat = Math.abs(gamepad1.left_stick_x) > 0.1
