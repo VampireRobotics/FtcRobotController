@@ -255,7 +255,7 @@ public class teleopBioBuzzBlue extends LinearOpMode {
             if (polenActiv && driveToPolen.areComanda() && !stickMiscat) {
                 sasiu.Drive(driveToPolen.getForward(), driveToPolen.getStrafe(), driveToPolen.getTurn());
             } else {
-                sasiu.Drive(-gamepad1.left_stick_y, +gamepad1.left_stick_x, +gamepad1.right_stick_x);
+                sasiu.Drive(-gamepad1.left_stick_y, -gamepad1.left_stick_x, +gamepad1.right_stick_x);
             }
 
             // --- Telemetrie ---

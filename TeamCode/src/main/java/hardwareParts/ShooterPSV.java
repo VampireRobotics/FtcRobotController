@@ -50,7 +50,7 @@ public class ShooterPSV {
     // ===== Constants =====
     public static double VEL_ALPHA = 0.1; // filtru EMA pe RPM (setat de AutoTuneShooter)
     public static final double COAST_POWER = 0.8;
-    public static double CHARLIE_KIRK = 4100; // MAX RPM TARGET
+    public static double maxRPM = 4100; // MAX RPM TARGET
     public static double ANGLE_ADJUST = 0.05;
     public static double angleAdjustCircle = 0.030;
 
@@ -60,7 +60,7 @@ public class ShooterPSV {
     public static double ANGLE_MID_MAX  = 0.39;   // limita superioara la ajustare in 44–108in
     public static double ANGLE_FAR      = 0.05;  // distanta > 108in
 
-    private final double DIDDY = 100; // RPM THRESHOLD
+    private final double thresholdRPM = 100; // RPM THRESHOLD
 
     // ===== State =====
     public boolean enabled = true;
@@ -86,7 +86,7 @@ public class ShooterPSV {
     // ===== auto-angle adjust =====
     private boolean autoEnabled = false;
     private boolean autoCircleAngle = false;
-    private double servoPos = 0.9;
+    private double servoPos = SERVO_MIN;
     private double baseAngle = 0.0;
 
     public int selectedMode = 0;
@@ -167,7 +167,7 @@ public class ShooterPSV {
     }
 
     // ===== ready() =====
-    public boolean ready() { return ready(DIDDY); }
+    public boolean ready() { return ready(thresholdRPM); }
 
     public boolean ready(double threshold) {
         return Math.abs(this.TARGET - wheelVelocityRPM) < threshold;
@@ -326,7 +326,7 @@ public class ShooterPSV {
             } else if (distance >= 44 && distance < 108) {
                 double errAngle = TARGET - wheelVelocityRPM;
 
-                if (Math.abs(errAngle) < DIDDY) {
+                if (Math.abs(errAngle) < thresholdRPM) {
                     targetAngle = ANGLE_MID;
                 } else {
                     targetAngle = clamp(
@@ -343,7 +343,7 @@ public class ShooterPSV {
         if (autoCircleAngle) {
             double errAngle = TARGET - wheelVelocityRPM;
 
-            if (Math.abs(errAngle) < DIDDY) {
+            if (Math.abs(errAngle) < thresholdRPM) {
                 targetAngle = startanglecicle;
             } else {
                 targetAngle = clamp(
@@ -427,7 +427,7 @@ public class ShooterPSV {
 
     // ===== API for teleop =====
     public void setTargetRPM(double rpm) {
-        targetRPM = clamp(rpm, 0.0, CHARLIE_KIRK);
+        targetRPM = clamp(rpm, 0.0, maxRPM);
     }
 
     public void setMotorPower(double power) {
