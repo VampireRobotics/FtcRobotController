@@ -147,7 +147,7 @@ public class ShooterTune extends TuneProcedure {
         // ---------------------------------------------------------- 4. verify + refine
         status("3/4 closed-loop verification + refinement");
         double reachable = 0.9 * ((voltage() / SysId.NOMINAL_VOLTAGE) - kS) / kVrpm;
-        final double top = Math.min(ShooterPSV.CHARLIE_KIRK, reachable);
+        final double top = Math.min(ShooterPSV.maxRPM, reachable);
         r.info.put("testTopRpm", top);
 
         Refiner.Evaluator ev = p -> evaluate(p[0], p[1], top);

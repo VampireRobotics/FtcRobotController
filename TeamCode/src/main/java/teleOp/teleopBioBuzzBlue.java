@@ -47,6 +47,19 @@ public class teleopBioBuzzBlue extends LinearOpMode {
     static final long SHOT_PERIOD_MS      = 50;
     static final long FIRST_SHOT_DELAY_MS = 100;
 
+    // ===== Fallback de urgenta: apasa trigger-ul de N ori repede, tine-l apasat la ultima =====
+    public static int    EMERG_TAPS      = 2;    // cate apasari
+    public static long   EMERG_WINDOW_MS = 700;  // in cat timp (de la prima la ultima)
+    public static double EMERG_INTAKE_RPM    = 4500;
+    public static double EMERG_TRANSFER_RPM  = 5900;
+    public static double EMERG_OUTTAKE_RPM   = -4500;
+    public static double EMERG_OUTTRANSF_RPM = -5500;
+
+    private boolean rtPrev = false, ltPrev = false;
+    private int  rtTaps = 0, ltTaps = 0;
+    private long rtFirstTapMs = 0, ltFirstTapMs = 0;
+    private boolean emergIntake = false, emergOuttake = false;
+
     private PolenSource llBB;
     public static boolean USE_NEURAL_DETECTOR = false;
     private PolenSearchDrive driveToPolen;
@@ -204,15 +217,16 @@ public class teleopBioBuzzBlue extends LinearOpMode {
             // --- Control intake + transfer ---
             if (gamepad1.right_bumper) {
                 // shooting — intake.shoot() a setat deja motoarele, nu suprascriem
+            } else if (gamepad1.left_trigger > 0.1) {
+                // outtake / desfundare — are prioritate si cand transferul e plin
+                intake.setIntakeRPM(-3000);
+                intake.setTransferRPM(-3000);
             } else if (transferFull) {
                 // 4 bile detectate: intake in reverse (setat deja de updateTransferDetector)
                 // transferul ramane la viteza curenta ca bile sa avanseze spre shooter
             } else if (gamepad1.right_trigger > 0.1) {
                 intake.setIntakeRPM(4500);
-                intake.setTransferRPM(5500);
-            } else if (gamepad1.left_trigger > 0.1) {
-                intake.setIntakeRPM(-4500);
-                intake.setTransferRPM(-5500);
+                intake.setTransferRPM(5900);
             } else if (polenActiv && driveToPolen.vreaIntake()) {
                 intake.setIntakeRPM(PolenSearchDrive.INTAKE_RPM);
                 intake.setTransferRPM(TRANSFER_COLLECT_RPM);
@@ -248,6 +262,16 @@ public class teleopBioBuzzBlue extends LinearOpMode {
                 intake.toggleFlower();
             }
 
+            // --- FALLBACK DE URGENTA: suprascrie TOT ce s-a setat mai sus pe intake/transfer ---
+            updateEmergencyTaps();
+            if (emergOuttake) {
+                intake.setIntakeRPM(EMERG_OUTTAKE_RPM);
+                intake.setTransferRPM(EMERG_OUTTRANSF_RPM);
+            } else if (emergIntake) {
+                intake.setIntakeRPM(EMERG_INTAKE_RPM);
+                intake.setTransferRPM(EMERG_TRANSFER_RPM);
+            }
+
             boolean stickMiscat = Math.abs(gamepad1.left_stick_x) > 0.1
                     || Math.abs(gamepad1.left_stick_y) > 0.1
                     || Math.abs(gamepad1.right_stick_x) > 0.1;
@@ -255,7 +279,7 @@ public class teleopBioBuzzBlue extends LinearOpMode {
             if (polenActiv && driveToPolen.areComanda() && !stickMiscat) {
                 sasiu.Drive(driveToPolen.getForward(), driveToPolen.getStrafe(), driveToPolen.getTurn());
             } else {
-                sasiu.Drive(-gamepad1.left_stick_y, -gamepad1.left_stick_x, +gamepad1.right_stick_x);
+                sasiu.Drive(-gamepad1.left_stick_y, +gamepad1.left_stick_x, +gamepad1.right_stick_x);
             }
 
             // --- Telemetrie ---
@@ -265,6 +289,9 @@ public class teleopBioBuzzBlue extends LinearOpMode {
             telemetry.addData("TargetRPM (raw / filt)", "%.0f / %.0f", calcRPM.getRPMRaw(), calcRPM.getRPM());
             telemetry.addData("Dist (in)", "%.2f", calcRPM.getDistance());
             telemetry.addData("In fata cosului / dist OK", calcRPM.isInFataCosului() + " / " + calcRPM.isDistantaPosibila());
+            if (emergIntake || emergOuttake) {
+                telemetry.addLine("!!! OVERRIDE URGENTA: " + (emergOuttake ? "OUTTAKE" : "INTAKE") + " !!!");
+            }
             telemetry.addData("Transfer A filtrat", "%.2f (plin: %b)", intake.getTransferFilteredAmps(), transferFull);
             telemetry.addData("Turela rel / eroare (deg)", "%.1f / %.1f", turela.currentRelDeg, turela.turretErrorDeg);
             telemetry.addData("Turela trim (deg)", "%.1f", turela.getManualTrim());
@@ -286,6 +313,42 @@ public class teleopBioBuzzBlue extends LinearOpMode {
             telemetry.addData("LL pose started", limelightPoseStarted);
             telemetry.update();
         }
+    }
+
+    /**
+     * Numara apasarile rapide pe trigger-e. La a EMERG_TAPS-a apasare in EMERG_WINDOW_MS
+     * intra in override cat timp tii trigger-ul apasat; cand il lasi, override-ul se opreste.
+     */
+    private void updateEmergencyTaps() {
+        long now = System.currentTimeMillis();
+
+        boolean rt = gamepad1.right_trigger > 0.1;
+        if (rt && !rtPrev) {
+            if (rtTaps == 0 || now - rtFirstTapMs > EMERG_WINDOW_MS) {
+                rtTaps = 1;
+                rtFirstTapMs = now;
+            } else {
+                rtTaps++;
+            }
+            if (rtTaps >= EMERG_TAPS) emergIntake = true;
+        }
+        if (!rt) emergIntake = false;
+        if (emergIntake) rtTaps = 0;
+        rtPrev = rt;
+
+        boolean lt = gamepad1.left_trigger > 0.1;
+        if (lt && !ltPrev) {
+            if (ltTaps == 0 || now - ltFirstTapMs > EMERG_WINDOW_MS) {
+                ltTaps = 1;
+                ltFirstTapMs = now;
+            } else {
+                ltTaps++;
+            }
+            if (ltTaps >= EMERG_TAPS) emergOuttake = true;
+        }
+        if (!lt) emergOuttake = false;
+        if (emergOuttake) ltTaps = 0;
+        ltPrev = lt;
     }
 
     private void updateShooterFromPose() {

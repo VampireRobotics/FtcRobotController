@@ -28,18 +28,22 @@ public class  IntakeBiobuzz {
     public Servo servoFlower;
     public static final double FLOWER_DOWN = 0.0;
     public static final double FLOWER_UP   = 0.35;
+    public static double STOPPER_BLOCAT  = 0.19;
+    public static double STOPPER_DESCHIS = 0.0;
 
     private boolean flowerIsDown = false;
 
     public static final double TICKS_PER_REV = 28;
-    public static final double GEAR_RATIO = 1;
+    public static final double GEAR_RATIO_Transfer = 1;
+    public static final double GEAR_RATIO_Intake = 0.55;
+
     /** PIDF de viteza pentru intake (RUN_USING_ENCODER). Toate 0 = ramane PIDF-ul implicit al SDK. Setat de AutoTuneIntake. */
     public static PIDFCoefficients intakePID = new PIDFCoefficients(0, 0, 0, 0);
     /** PIDF de viteza pentru transfer (RUN_USING_ENCODER). Toate 0 = ramane PIDF-ul implicit al SDK. Setat de AutoTuneTransfer. */
     public static PIDFCoefficients transferPID = new PIDFCoefficients(0, 0, 0, 0);
 
     // ===== Detectie "robot plin" din curentul motorului de transfer =====
-    public static double TRANSFER_FULL_AMPS = 4.0;
+    public static double TRANSFER_FULL_AMPS = 10.0;
     public static long TRANSFER_HOLD_MS = 250;
     public static long TRANSFER_INRUSH_MS = 350;
     public static double TRANSFER_HYST_AMPS = 0.5;
@@ -63,7 +67,7 @@ public class  IntakeBiobuzz {
         stopper = hardwaremap.get(Servo.class, "stopper");
         servoFlower = hardwaremap.get(Servo.class, "servoFlower");
 
-        motorIntake.setDirection(DcMotorSimple.Direction.FORWARD);
+        motorIntake.setDirection(DcMotorSimple.Direction.REVERSE);
         motorTransfer.setDirection(DcMotorSimple.Direction.REVERSE);
 
         motorIntake.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
@@ -76,6 +80,11 @@ public class  IntakeBiobuzz {
 
         servoFlower.setPosition(FLOWER_UP);
         flowerIsDown = false;
+
+        // Manuta de blocaj inchisa + pinioane jos la init (aceeasi pozitie ca dupa afterShoot)
+        stopper.setPosition(STOPPER_BLOCAT);
+        pinionLeft.setPosition(0);
+        pinionRight.setPosition(0);
 
         telemetry.update();
     }
@@ -97,7 +106,7 @@ public class  IntakeBiobuzz {
 
     public void setIntakeRPM(double rpmOut) {
         targetIntakeRPM = rpmOut;
-        double ticksPerSec = (rpmOut / GEAR_RATIO / 60.0) * TICKS_PER_REV;
+        double ticksPerSec = (rpmOut / GEAR_RATIO_Intake / 60.0) * TICKS_PER_REV;
         motorIntake.setVelocity(ticksPerSec);
     }
 
@@ -115,12 +124,12 @@ public class  IntakeBiobuzz {
 
     public void setTransferRPM(double rpmOut) {
         targetTransferRPM = rpmOut;
-        double ticksPerSec = (rpmOut / GEAR_RATIO / 60.0) * TICKS_PER_REV;
+        double ticksPerSec = (rpmOut / GEAR_RATIO_Transfer / 60.0) * TICKS_PER_REV;
         motorTransfer.setVelocity(ticksPerSec);
     }
 
     public double getTransferRPM() {
-        return motorTransfer.getVelocity() / TICKS_PER_REV * 60.0 * GEAR_RATIO;
+        return motorTransfer.getVelocity() / TICKS_PER_REV * 60.0 * GEAR_RATIO_Transfer;
     }
 
     public void stop() {
@@ -155,7 +164,7 @@ public class  IntakeBiobuzz {
     public void shoot() {
         setTransferRPM(6000);
         //intake_reverse(1000);
-        stopper.setPosition(0);
+        stopper.setPosition(STOPPER_DESCHIS);
         pinionLeft.setPosition(0.35);
         pinionRight.setPosition(0.35);
     }
@@ -163,7 +172,7 @@ public class  IntakeBiobuzz {
     public void afterShoot() {
         setIntakeRPM(0);
         setTransferRPM(0);
-        stopper.setPosition(0.17);
+        stopper.setPosition(STOPPER_BLOCAT);
         pinionLeft.setPosition(0);
         pinionRight.setPosition(0);
     }
