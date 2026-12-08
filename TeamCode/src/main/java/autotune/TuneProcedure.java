@@ -79,6 +79,11 @@ public abstract class TuneProcedure {
             Result r = new Result();
             r.message = "ABORTED: " + a.getMessage();
             return r;
+        } catch (RuntimeException e) {
+            // any other crash (bad fit, hardware error, ...) fails only THIS mechanism, the runner goes on to the next
+            Result r = new Result();
+            r.message = "CRASHED: " + e.getClass().getSimpleName() + ": " + e.getMessage();
+            return r;
         } finally {
             stopHardware();
             log.close();

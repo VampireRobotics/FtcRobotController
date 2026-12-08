@@ -20,7 +20,7 @@ public class testIntake extends LinearOpMode {
 
         while (opModeIsActive()) {
             if (gamepad1.right_bumper) {
-                intake.setTransferRPM(4000);
+                intake.setTransferRPM(2200);
             } else {
                 intake.setTransferRPM(0);
             }

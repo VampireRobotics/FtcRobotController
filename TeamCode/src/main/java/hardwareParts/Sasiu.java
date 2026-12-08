@@ -20,14 +20,14 @@ public class Sasiu {
 
     // ===== Calibrare (setate de AutoTuneDrive; valorile implicite = comportamentul vechi) =====
     /** Putere minima ca roata sa porneasca (se adauga peste orice comanda nenula). */
-    public static double DRIVE_KS = 0.0;
+    public static double DRIVE_KS = 0.073;
     /** Echilibru stanga/dreapta: stanga *= (1 - B), dreapta *= (1 + B), ca robotul sa mearga drept. */
-    public static double DRIVE_BALANCE = 0.0;
+    public static double DRIVE_BALANCE = 0.0037;
 
     /** Heading lock: cand stick-ul de rotire e lasat, robotul tine directia (IMU din Control Hub). */
     public static boolean HEADING_LOCK = false;
-    public static double HEADING_KP = 0.0;   // putere per grad
-    public static double HEADING_KD = 0.0;   // putere per grad/s
+    public static double HEADING_KP = 0.108;   // putere per grad
+    public static double HEADING_KD = 0.017;   // putere per grad/s
     /** Semnul vitezei de yaw cand turn > 0 (masurat de AutoTuneDrive). */
     public static double TURN_YAW_SIGN = -1.0;
     public static double HEADING_DEADBAND = 0.05;
@@ -40,8 +40,10 @@ public class Sasiu {
     public static RevHubOrientationOnRobot.UsbFacingDirection IMU_USB = RevHubOrientationOnRobot.UsbFacingDirection.UP;
 
     // ===== Velocity mode (SDK RUN_USING_ENCODER per wheel; set by AutoTuneDriveVel) =====
-    /** Switch: true = wheels follow a target speed (needs a saved AutoTuneDriveVel); false = raw power (old behaviour). */
-    public static boolean VELOCITY_MODE = true;
+    /** Switch: true = wheels follow a target speed (needs a saved AutoTuneDriveVel); false = raw power (old behaviour).
+     *  OFF: the drive motors' encoder ports hold the ODOMETRY PODS, not the motor encoders, so a hub velocity loop
+     *  would regulate on pod ticks (or on nothing, for the port with no pod) -> runaway / wrong speeds. */
+    public static boolean VELOCITY_MODE = false;
     /** Wheel speed (ticks/s) that a full stick command maps to. 0 = never tuned -> velocity mode is ignored. */
     public static double DRIVE_MAX_TPS = 0.0;
     /** Per-wheel hub F (= 32767 / that wheel's max ticks/s), order lf, lr, rf, rr. */
@@ -80,8 +82,12 @@ public class Sasiu {
         leftRear   = hardwaremap.get(DcMotor.class,"leftRear");
 
 
-        //rightRear.setDirection(DcMotor.Direction.REVERSE);
-        //rightFront.setDirection(DcMotor.Direction.REVERSE);
+        // Aceleasi directii ca in pedro/Constants.java. Fara ele, cand Pedro NU e creat (ex. AutoTune),
+        // partea stanga ramane FORWARD si "rotire pe loc" devine mers in spate.
+        leftFront.setDirection(DcMotor.Direction.REVERSE);
+        leftRear.setDirection(DcMotor.Direction.REVERSE);
+        rightFront.setDirection(DcMotor.Direction.FORWARD);
+        rightRear.setDirection(DcMotor.Direction.FORWARD);
 
         rightFront.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         rightRear.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);

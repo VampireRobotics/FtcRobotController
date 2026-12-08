@@ -39,7 +39,7 @@ public class teleopBioBuzz extends LinearOpMode {
     static final long FIRST_SHOT_DELAY_MS = 100;
 
     public static double INTAKE_COLLECT_RPM   = 5000;
-    public static double TRANSFER_COLLECT_RPM = 6000;
+    public static double TRANSFER_COLLECT_RPM = 3300;
 
     private boolean prevRightBumper = false;
 
@@ -202,7 +202,7 @@ public class teleopBioBuzz extends LinearOpMode {
                 intake.setTransferRPM(-TRANSFER_COLLECT_RPM);
             } else if (gamepad1.left_bumper) {
                 intake.setIntakeRPM(-4000);
-                intake.setTransferRPM(-6000);
+                intake.setTransferRPM(-3300);
             } else if (polenActiv && driveToPolen.vreaIntake()) {
                 intake.setIntakeRPM(PolenSearchDrive.INTAKE_RPM);
                 intake.setTransferRPM(TRANSFER_COLLECT_RPM);

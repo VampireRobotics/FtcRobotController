@@ -22,10 +22,22 @@ public final class TuneRunner {
             hub.setBulkCachingMode(LynxModule.BulkCachingMode.AUTO);
         }
 
-        for (TuneProcedure p : procedures) p.attach(op);
+        // a mechanism whose hardware is missing / broken at init is skipped instead of killing the whole OpMode
+        List<TuneProcedure> ok = new ArrayList<>();
+        List<String> initErrors = new ArrayList<>();
+        for (TuneProcedure p : procedures) {
+            try {
+                p.attach(op);
+                ok.add(p);
+            } catch (RuntimeException e) {
+                initErrors.add(p.name() + ": SKIPPED at init - " + e.getClass().getSimpleName() + ": " + e.getMessage());
+            }
+        }
+        procedures = ok.toArray(new TuneProcedure[0]);
 
         while (!op.isStarted() && !op.isStopRequested()) {
             op.telemetry.addLine("=== AUTO-TUNE: press START, then keep hands off ===");
+            for (String e : initErrors) op.telemetry.addLine("!! " + e);
             for (TuneProcedure p : procedures) {
                 op.telemetry.addLine("");
                 op.telemetry.addLine(">> " + p.name());
@@ -38,7 +50,7 @@ public final class TuneRunner {
         }
         if (op.isStopRequested()) return;
 
-        List<String> summary = new ArrayList<>();
+        List<String> summary = new ArrayList<>(initErrors);
         for (TuneProcedure p : procedures) {
             if (op.isStopRequested()) break;
             op.telemetry.addLine("Running " + p.name() + "...");

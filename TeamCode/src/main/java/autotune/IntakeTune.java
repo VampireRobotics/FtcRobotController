@@ -21,7 +21,13 @@ public class IntakeTune extends TuneProcedure {
 
     public static double MAX_OVERSHOOT_FRAC = 0.10;
     public static double MAX_SS_FRAC = 0.05;
-    public static int BUDGET = 5;
+    public static int BUDGET = 8;
+    /** Length of each velocity step (s). The intake is slow (lots of roller inertia): 1.2 s ended before it settled -> fake ~28 % SS error. */
+    public static double STEP_S = 2.0;
+    /** Starting P as a fraction of F. The FTC formula 0.1F is ~4 % power per 1000 tps of error: far too weak to brake the intake. */
+    public static double START_P_FRAC = 0.4;
+    /** Highest test speed as a fraction of the measured max: 0.9 left no headroom when the battery sags -> false SS error. */
+    public static double TOP_FRAC = 0.8;
 
     private IntakeBiobuzz intake;
     private DcMotorEx motor;
@@ -80,7 +86,7 @@ public class IntakeTune extends TuneProcedure {
         motor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
         final GainDesign.SdkPidf base = GainDesign.sdkVelocity(maxTps);
         Refiner.Outcome best = Refiner.refine(
-                new double[]{base.p}, new double[]{1.5}, new double[]{0.67},
+                new double[]{START_P_FRAC * base.f}, new double[]{1.5}, new double[]{0.67},
                 new double[]{0.01}, new double[]{100}, BUDGET,
                 p -> evaluate(p[0], 0.1 * p[0], base.f, maxTps));
 
@@ -98,7 +104,7 @@ public class IntakeTune extends TuneProcedure {
 
     private Refiner.Eval evaluate(double p, double i, double f, double maxTps) {
         motor.setPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER, new PIDFCoefficients(p, i, 0, f));
-        double[] targets = {0.4 * maxTps, 0.7 * maxTps, 0.9 * maxTps, 0.4 * maxTps};
+        double[] targets = {0.4 * maxTps, 0.6 * maxTps, TOP_FRAC * maxTps, 0.4 * maxTps};
         Refiner.Eval e = new Refiner.Eval();
         e.cost = 0;
         e.pass = true;
@@ -108,7 +114,7 @@ public class IntakeTune extends TuneProcedure {
             List<Double> tl = new ArrayList<>(), vl = new ArrayList<>();
             double y0 = motor.getVelocity(), ts = now();
             motor.setVelocity(target);
-            while (now() - ts < 1.2) {
+            while (now() - ts < STEP_S) {
                 checkActive();
                 double v = motor.getVelocity();
                 tl.add(now() - ts); vl.add(v);
@@ -119,8 +125,11 @@ public class IntakeTune extends TuneProcedure {
             prev = target;
             e.cost += (Double.isNaN(m.timeToBand) ? 2 : m.timeToBand) + 2 * m.overshoot / target
                     + 5 * m.steadyStateError / target;
-            if (up && m.overshoot > MAX_OVERSHOOT_FRAC * target) { e.pass = false; why.append("overshoot; "); }
-            if (m.steadyStateError > MAX_SS_FRAC * target) { e.pass = false; why.append("SS error; "); }
+            int pct = (int) Math.round(100 * target / maxTps);
+            if (up && m.overshoot > MAX_OVERSHOOT_FRAC * target)
+                { e.pass = false; why.append(String.format("overshoot %.0f%% @%d%%; ", 100 * m.overshoot / target, pct)); }
+            if (m.steadyStateError > MAX_SS_FRAC * target)
+                { e.pass = false; why.append(String.format("SS error %.1f%% @%d%%; ", 100 * m.steadyStateError / target, pct)); }
             e.summary = String.format("P=%.2f F=%.2f %s", p, f, m);
         }
         motor.setVelocity(0);

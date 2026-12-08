@@ -40,7 +40,7 @@ public class teleopBioBuzzBlue extends LinearOpMode {
     private boolean useDynamicPower = false;
 
     public static double INTAKE_COLLECT_RPM  = 4000;
-    public static double TRANSFER_COLLECT_RPM = 5500;
+    public static double TRANSFER_COLLECT_RPM = 3025;
 
     long burstStartMs = 0;
     long lastShotMs   = 0;
@@ -51,9 +51,9 @@ public class teleopBioBuzzBlue extends LinearOpMode {
     public static int    EMERG_TAPS      = 2;    // cate apasari
     public static long   EMERG_WINDOW_MS = 700;  // in cat timp (de la prima la ultima)
     public static double EMERG_INTAKE_RPM    = 4500;
-    public static double EMERG_TRANSFER_RPM  = 5900;
+    public static double EMERG_TRANSFER_RPM  = 3245;
     public static double EMERG_OUTTAKE_RPM   = -4500;
-    public static double EMERG_OUTTRANSF_RPM = -5500;
+    public static double EMERG_OUTTRANSF_RPM = -3025;
 
     private boolean rtPrev = false, ltPrev = false;
     private int  rtTaps = 0, ltTaps = 0;
@@ -114,8 +114,13 @@ public class teleopBioBuzzBlue extends LinearOpMode {
         shooter.init();
         turela.init();
 
+        // Manuta de blocaj pe pozitia BLOCAT la init
+        intake.stopper.setPosition(IntakeBiobuzz.STOPPER_BLOCAT);
+
         // --- Init loop: turela citeste pose-ul dar nu se misca (motorPermis = false) ---
         while (!isStarted() && !isStopRequested()) {
+            // tinuta pe BLOCAT tot init-ul (si urmareste STOPPER_BLOCAT daca il schimbi din Dashboard)
+            intake.stopper.setPosition(IntakeBiobuzz.STOPPER_BLOCAT);
             if (localization != null) {
                 localization.update();
                 updateShooterFromPose();
@@ -220,13 +225,13 @@ public class teleopBioBuzzBlue extends LinearOpMode {
             } else if (gamepad1.left_trigger > 0.1) {
                 // outtake / desfundare — are prioritate si cand transferul e plin
                 intake.setIntakeRPM(-3000);
-                intake.setTransferRPM(-3000);
+                intake.setTransferRPM(-1650);
             } else if (transferFull) {
                 // 4 bile detectate: intake in reverse (setat deja de updateTransferDetector)
                 // transferul ramane la viteza curenta ca bile sa avanseze spre shooter
             } else if (gamepad1.right_trigger > 0.1) {
                 intake.setIntakeRPM(4500);
-                intake.setTransferRPM(5900);
+                intake.setTransferRPM(3245);
             } else if (polenActiv && driveToPolen.vreaIntake()) {
                 intake.setIntakeRPM(PolenSearchDrive.INTAKE_RPM);
                 intake.setTransferRPM(TRANSFER_COLLECT_RPM);

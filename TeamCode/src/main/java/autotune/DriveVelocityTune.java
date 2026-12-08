@@ -45,6 +45,8 @@ public class DriveVelocityTune extends TuneProcedure {
     public static double FLOOR_MAX_TRAVEL_M = 2.2;
     /** Assumed stopping time used to add coasting distance to the guard. */
     public static double FLOOR_STOP_S = 0.5;
+    /** false = the drive motors' encoder ports carry the odometry pods (our robot): this tune is meaningless and refuses to run. */
+    public static boolean DRIVE_MOTOR_ENCODERS = false;
     private static final int SMOOTH = 3;
     private static final double FAIL_PENALTY = 100;
     private static final String[] NAMES = {"leftFront", "leftRear", "rightFront", "rightRear"};
@@ -94,6 +96,8 @@ public class DriveVelocityTune extends TuneProcedure {
 
     @Override protected Result run() throws InterruptedException {
         Result r = new Result();
+        require(DRIVE_MOTOR_ENCODERS, "drive motors have no own encoders (odometry pods are plugged into their ports): "
+                + "wheel velocity PIDF cannot work on this robot; leave Sasiu.VELOCITY_MODE = false");
 
         // ---------------------------------------------------------- 0. per-wheel probe
         status("0/3 probing each wheel");

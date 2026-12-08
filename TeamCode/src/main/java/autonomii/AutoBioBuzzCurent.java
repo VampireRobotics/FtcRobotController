@@ -50,7 +50,7 @@ public class AutoBioBuzzCurent extends OpMode {
     /** Intake-ul merge tot timpul cat cautam (nu doar cand cere colectorul): curentul e relevant continuu. */
     public static boolean INTAKE_SEMPRE_PORNIT = true;
     /** RPM transfer in timpul colectarii pentru detecția de curent. */
-    public static double TRANSFER_COLLECT_RPM = 3000;
+    public static double TRANSFER_COLLECT_RPM = 1650;
 
     // ===== Cautare / esec =====
     public static boolean STRANGE_POLEN = true;

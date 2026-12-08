@@ -21,7 +21,15 @@ public class TransferTune extends TuneProcedure {
 
     public static double MAX_OVERSHOOT_FRAC = 0.10;
     public static double MAX_SS_FRAC = 0.05;
-    public static int BUDGET = 5;
+    public static int BUDGET = 8;
+    /** Length of each velocity step (s). */
+    public static double STEP_S = 2.0;
+    /** Highest test speed as a fraction of the measured max (0.9 left no headroom when the battery sags). */
+    public static double TOP_FRAC = 0.8;
+    /** Starting P as a fraction of F (FTC formula 0.1F left a ~10 % offset at low speed). */
+    public static double START_P_FRAC = 0.4;
+    /** Starting I as a fraction of P (0.1 was too weak to remove the low-speed offset); refined together with P. */
+    public static double START_I_FRAC = 0.3;
 
     private IntakeBiobuzz intake;
     private DcMotorEx motor;
@@ -80,14 +88,15 @@ public class TransferTune extends TuneProcedure {
         motor.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
         final GainDesign.SdkPidf base = GainDesign.sdkVelocity(maxTps);
         Refiner.Outcome best = Refiner.refine(
-                new double[]{base.p}, new double[]{1.5}, new double[]{0.67},
-                new double[]{0.01}, new double[]{100}, BUDGET,
-                p -> evaluate(p[0], 0.1 * p[0], base.f, maxTps));
+                new double[]{START_P_FRAC * base.f, START_I_FRAC}, new double[]{1.5, 1.5}, new double[]{0.67, 0.67},
+                new double[]{0.01, 0.02}, new double[]{100, 1.5}, BUDGET,
+                p -> evaluate(p[0], p[1] * p[0], base.f, maxTps));
 
         double p = best.params[0];
-        IntakeBiobuzz.transferPID = new PIDFCoefficients(p, 0.1 * p, 0, base.f);
+        double iGain = best.params[1] * p;
+        IntakeBiobuzz.transferPID = new PIDFCoefficients(p, iGain, 0, base.f);
         r.gains.put("p", p);
-        r.gains.put("i", 0.1 * p);
+        r.gains.put("i", iGain);
         r.gains.put("d", 0.0);
         r.gains.put("f", base.f);
         r.info.put("evaluations", (double) best.evaluations);
@@ -98,7 +107,7 @@ public class TransferTune extends TuneProcedure {
 
     private Refiner.Eval evaluate(double p, double i, double f, double maxTps) {
         motor.setPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER, new PIDFCoefficients(p, i, 0, f));
-        double[] targets = {0.4 * maxTps, 0.7 * maxTps, 0.9 * maxTps, 0.4 * maxTps};
+        double[] targets = {0.4 * maxTps, 0.6 * maxTps, TOP_FRAC * maxTps, 0.4 * maxTps};
         Refiner.Eval e = new Refiner.Eval();
         e.cost = 0;
         e.pass = true;
@@ -108,7 +117,7 @@ public class TransferTune extends TuneProcedure {
             List<Double> tl = new ArrayList<>(), vl = new ArrayList<>();
             double y0 = motor.getVelocity(), ts = now();
             motor.setVelocity(target);
-            while (now() - ts < 1.2) {
+            while (now() - ts < STEP_S) {
                 checkActive();
                 double v = motor.getVelocity();
                 tl.add(now() - ts); vl.add(v);
@@ -119,9 +128,12 @@ public class TransferTune extends TuneProcedure {
             prev = target;
             e.cost += (Double.isNaN(m.timeToBand) ? 2 : m.timeToBand) + 2 * m.overshoot / target
                     + 5 * m.steadyStateError / target;
-            if (up && m.overshoot > MAX_OVERSHOOT_FRAC * target) { e.pass = false; why.append("overshoot; "); }
-            if (m.steadyStateError > MAX_SS_FRAC * target) { e.pass = false; why.append("SS error; "); }
-            e.summary = String.format("P=%.2f F=%.2f %s", p, f, m);
+            int pct = (int) Math.round(100 * target / maxTps);
+            if (up && m.overshoot > MAX_OVERSHOOT_FRAC * target)
+                { e.pass = false; why.append(String.format("overshoot %.0f%% @%d%%; ", 100 * m.overshoot / target, pct)); }
+            if (m.steadyStateError > MAX_SS_FRAC * target)
+                { e.pass = false; why.append(String.format("SS error %.1f%% @%d%%; ", 100 * m.steadyStateError / target, pct)); }
+            e.summary = String.format("P=%.2f I=%.2f F=%.2f %s", p, i, f, m);
         }
         motor.setVelocity(0);
         pause(0.5);

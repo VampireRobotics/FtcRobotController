@@ -1,5 +1,6 @@
 package autotune;
 
+import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 
@@ -13,7 +14,7 @@ import hardwareParts.turelaodometrieNew;
  * TeleOp drivetrain calibration for {@link Sasiu} (independent of Pedro), using the Control Hub IMU.
  *
  * 1. Spin in place              -> yaw-rate gain K (deg/s per power), time constant tau, turn sign
- * 2. Slow forward ramp          -> DRIVE_KS (power where the wheels start turning; needs drive encoders)
+ * 2. Slow forward ramp          -> DRIVE_KS (power where the robot starts moving, read from the odometry pods on the motor ports)
  * 3. Forward/backward legs      -> DRIVE_BALANCE (left/right scale so the robot drives straight)
  * 4. Pole placement + heading steps through the real heading-lock code -> HEADING_KP, HEADING_KD
  */
@@ -28,6 +29,10 @@ public class DriveTune extends TuneProcedure {
 
     private Sasiu sasiu;
     private DcMotorEx[] wheels;
+    /** Pinpoint (odometry pods) used to see when the ROBOT starts moving: the drive motors have no encoders. */
+    private GoBildaPinpointDriver pinpoint;
+    /** Pod speed (raw ticks/s, ~20 ticks/mm on goBILDA 4-bar pods) above which the robot counts as moving. */
+    public static double KS_POD_TPS = 200;
     private boolean imuOk;
     private double oKs, oBal, oKp, oKd, oSign;
     private boolean oLock;
@@ -47,6 +52,8 @@ public class DriveTune extends TuneProcedure {
     @Override protected void setup(HardwareMap hw) {
         sasiu = new Sasiu(hw, telemetry);
         imuOk = sasiu.initImu();
+        try { pinpoint = hw.get(GoBildaPinpointDriver.class, "pinpoint"); }
+        catch (RuntimeException e) { pinpoint = null; }
         wheels = new DcMotorEx[]{(DcMotorEx) sasiu.leftFront, (DcMotorEx) sasiu.leftRear,
                 (DcMotorEx) sasiu.rightFront, (DcMotorEx) sasiu.rightRear};
         oKs = Sasiu.DRIVE_KS; oBal = Sasiu.DRIVE_BALANCE; oKp = Sasiu.HEADING_KP; oKd = Sasiu.HEADING_KD;
@@ -109,20 +116,35 @@ public class DriveTune extends TuneProcedure {
         // ---------------------------------------------------------- 2. kS
         status("2/4 breakaway (kS)");
         double u = 0, last = now(), kS = Double.NaN;
+        int lastX = 0, lastY = 0;
+        if (pinpoint != null) { pinpoint.update(); lastX = pinpoint.getEncoderX(); lastY = pinpoint.getEncoderY(); }
         while (u < 0.3) {
             checkActive();
             double t = now();
-            u += 0.15 * (t - last);
+            double dt = Math.max(1e-3, t - last);
+            u += 0.15 * dt;
             last = t;
             sasiu.setWheelPowers(u, u, u, u);
-            int moving = 0;
-            for (DcMotorEx m : wheels) if (Math.abs(m.getVelocity()) > 40) moving++;
-            log.put("u", u).put("moving", moving).send("kS");
-            if (moving >= 3) { kS = u; break; }
+            boolean moving;
+            double podTps = 0;
+            if (pinpoint != null) {
+                // robot movement read from the odometry pods (both axes: a mecanum may slip sideways at breakaway)
+                pinpoint.update();
+                int x = pinpoint.getEncoderX(), y = pinpoint.getEncoderY();
+                podTps = Math.hypot(x - lastX, y - lastY) / dt;
+                lastX = x; lastY = y;
+                moving = podTps > KS_POD_TPS;
+            } else {
+                int n = 0;
+                for (DcMotorEx m : wheels) if (Math.abs(m.getVelocity()) > 40) n++;
+                moving = n >= 1;
+            }
+            log.put("u", u).put("podTps", podTps).put("moving", moving ? 1 : 0).send("kS");
+            if (moving) { kS = u; break; }
         }
         stopAndSettle(0.6);
         if (Double.isNaN(kS)) {
-            kS = 0; // no drive encoders: leave kS off
+            kS = 0; // nothing saw the robot move by 0.3 power (no Pinpoint?): leave kS off
             r.info.put("driveEncoders", 0.0);
         } else {
             r.info.put("kSraw", kS);

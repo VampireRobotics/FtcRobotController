@@ -20,7 +20,7 @@ import hardwareParts.turelaodometrieNew;
  */
 public class TurretTune extends TuneProcedure {
 
-    public static double LIMIT_DEG = 100;
+    public static double LIMIT_DEG = 179;
     public static double WINDOW_DEG = 40;
     public static double RAMP_PER_S = 0.15;
     public static double MAX_BREAKAWAY = 0.35;
@@ -96,16 +96,32 @@ public class TurretTune extends TuneProcedure {
         for (int dir : new int[]{+1, -1}) {
             hold(0.4);
             double a0 = angle(), u = 0, last = now();
+            // diagnostics: raw analog voltage of the absolute encoder + motor quadrature ticks (if a cable is in that port)
+            double vMin = Double.MAX_VALUE, vMax = -Double.MAX_VALUE;
+            int q0 = turret.motorTurela.getCurrentPosition();
             while (true) {
                 checkActive();
                 double t = now();
                 u += RAMP_PER_S * (t - last);
                 last = t;
-                require(u < MAX_BREAKAWAY, "turret did not move up to power " + MAX_BREAKAWAY
-                        + " - check motorTurela, the belt and the encoder");
+                if (u >= MAX_BREAKAWAY) {
+                    turret.setRawPower(0);
+                    int dq = turret.motorTurela.getCurrentPosition() - q0;
+                    String diag = String.format("encoder voltage %.3f..%.3f V, motor ticks moved %d", vMin, vMax, dq);
+                    if (vMax < 0.02)
+                        throw new Abort("absolute encoder reads ~0 V (" + diag + "): analog port \"encoder\" unplugged / wrong port in the config");
+                    if (Math.abs(dq) > 20)
+                        throw new Abort("motor turned but the absolute encoder did not change (" + diag + "): encoder not coupled to the shaft, or belt slipping");
+                    throw new Abort("turret did not move up to power " + MAX_BREAKAWAY + " (" + diag
+                            + "). If it physically did not move: motorTurela power cable / port, or too much friction "
+                            + "(raise TurretTune.MAX_BREAKAWAY). If it DID move: the encoder is not seeing it");
+                }
                 drive(dir * u);
                 double a = angle();
-                log.put("angle", a).put("u", dir * u).send("breakaway");
+                double ev = turret.encoder.getVoltage();
+                vMin = Math.min(vMin, ev); vMax = Math.max(vMax, ev);
+                log.put("angle", a).put("u", dir * u).put("encV", ev)
+                        .put("quad", turret.motorTurela.getCurrentPosition() - q0).send("breakaway");
                 if (Math.abs(a - a0) > 0.7) {
                     require(Math.signum(a - a0) == dir, "positive power moved the turret NEGATIVE: flip "
                             + "turelaodometrieNew.MOTOR_DIR (or ENCODER_DIR) and run again");

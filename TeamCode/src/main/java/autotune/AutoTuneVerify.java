@@ -22,7 +22,7 @@ import hardwareParts.turelaodometrieNew;
 public class AutoTuneVerify extends LinearOpMode {
 
     public static double VERIFY_RPM = 3500;
-    public static double VERIFY_TRANSFER_RPM = 3000;
+    public static double VERIFY_TRANSFER_RPM = 1650;
 
     @Override
     public void runOpMode() {

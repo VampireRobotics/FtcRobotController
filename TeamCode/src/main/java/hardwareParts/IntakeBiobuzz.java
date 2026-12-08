@@ -34,13 +34,13 @@ public class  IntakeBiobuzz {
     private boolean flowerIsDown = false;
 
     public static final double TICKS_PER_REV = 28;
-    public static final double GEAR_RATIO_Transfer = 1;
+    public static final double GEAR_RATIO_Transfer = 0.55; // aceeasi reductie ca intake-ul; RPM-urile de transfer sunt acum la iesire
     public static final double GEAR_RATIO_Intake = 0.55;
 
     /** PIDF de viteza pentru intake (RUN_USING_ENCODER). Toate 0 = ramane PIDF-ul implicit al SDK. Setat de AutoTuneIntake. */
-    public static PIDFCoefficients intakePID = new PIDFCoefficients(0, 0, 0, 0);
+    public static PIDFCoefficients intakePID = new PIDFCoefficients(17.59, 1.75911, 0.0, 13.0304);
     /** PIDF de viteza pentru transfer (RUN_USING_ENCODER). Toate 0 = ramane PIDF-ul implicit al SDK. Setat de AutoTuneTransfer. */
-    public static PIDFCoefficients transferPID = new PIDFCoefficients(0, 0, 0, 0);
+    public static PIDFCoefficients transferPID = new PIDFCoefficients(5.69606, 1.70882, 0.0, 14.2401);
 
     // ===== Detectie "robot plin" din curentul motorului de transfer =====
     public static double TRANSFER_FULL_AMPS = 10.0;
@@ -162,7 +162,7 @@ public class  IntakeBiobuzz {
     }
 
     public void shoot() {
-        setTransferRPM(6000);
+        setTransferRPM(3300);
         //intake_reverse(1000);
         stopper.setPosition(STOPPER_DESCHIS);
         pinionLeft.setPosition(0.35);

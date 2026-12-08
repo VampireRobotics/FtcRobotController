@@ -26,6 +26,11 @@ public class ShooterTune extends TuneProcedure {
     public static double MAX_SS_RPM = 30;
     public static double MAX_POWER_NOISE = 0.05;
     public static int BUDGET = 7;
+    /** Extra evaluations for the joint kP + kI refinement (runs only if P alone does not pass). */
+    public static int KI_BUDGET = 8;
+    /** Length of each scored step (s): the steady-state error is measured on the end of it, so the wheel must have settled. */
+    public static double STEP_S = 3.0;
+    private static final double FAIL_PENALTY = 100;
 
     private ShooterPSV shooter;
     private DcMotorEx motor;
@@ -155,12 +160,17 @@ public class ShooterTune extends TuneProcedure {
                 new double[]{g.kP, 0.0}, new double[]{1.4, 1}, new double[]{0.7, 1},
                 new double[]{0.0, 0.0}, new double[]{20, 0}, BUDGET, ev);
 
-        // integral only if P alone leaves a steady-state error
-        if (!best.eval.pass && best.eval.summary.contains("SS")) {
-            status("4/4 adding integral for steady-state error");
-            double ki = GainDesign.flywheelKi(best.params[0], tau);
-            Refiner.Eval e = evaluate(best.params[0], ki, top);
-            if (e.cost < best.eval.cost) { best.params = new double[]{best.params[0], ki}; best.eval = e; }
+        // integral only if P alone does not pass: refine kP and kI TOGETHER (the old code tried one kI value once).
+        // The Refiner scales parameters multiplicatively, so kI must start from a non-zero design value.
+        if (!best.eval.pass) {
+            status("4/4 refining kP + kI together");
+            double ki0 = GainDesign.flywheelKi(best.params[0], tau);
+            if (ki0 <= 0) ki0 = 0.5 * best.params[0];
+            Refiner.Outcome withI = Refiner.refine(
+                    new double[]{best.params[0], ki0}, new double[]{1.3, 1.5}, new double[]{0.75, 0.6},
+                    new double[]{0.0, 0.02 * ki0}, new double[]{20, 10 * ki0}, KI_BUDGET, ev);
+            best.evaluations += withI.evaluations;
+            if (withI.eval.cost < best.eval.cost) { best.params = withI.params; best.eval = withI.eval; }
         }
 
         ShooterPSV.kP = best.params[0];
@@ -181,7 +191,7 @@ public class ShooterTune extends TuneProcedure {
         ShooterPSV.kP = kP;
         ShooterPSV.kI = kI;
         double[] targets = {0.6 * top, 0.85 * top, top, 0.6 * top};
-        double[] durations = {2.0, 2.0, 2.0, 2.5};
+        double[] durations = {2.0, STEP_S, STEP_S, STEP_S};
 
         shooter.on();
         Refiner.Eval e = new Refiner.Eval();
@@ -215,16 +225,20 @@ public class ShooterTune extends TuneProcedure {
             if (up) {
                 e.cost += Double.isNaN(m.timeToBand) ? 5 : m.timeToBand;
                 e.cost += 0.5 * m.overshoot / BAND_RPM;
-                if (Double.isNaN(m.timeToBand)) { e.pass = false; why.append("never reached band; "); }
-                if (m.overshoot > MAX_OVERSHOOT_FRAC * targets[k]) { e.pass = false; why.append("overshoot; "); }
+                if (Double.isNaN(m.timeToBand)) { e.pass = false; why.append(String.format("never reached band @%.0f; ", targets[k])); }
+                if (m.overshoot > MAX_OVERSHOOT_FRAC * targets[k])
+                    { e.pass = false; why.append(String.format("overshoot %.0f rpm @%.0f; ", m.overshoot, targets[k])); }
             }
             e.cost += m.steadyStateError / BAND_RPM + 10 * Math.max(0, powerNoise - 0.03);
-            if (m.steadyStateError > MAX_SS_RPM) { e.pass = false; why.append("SS error; "); }
-            if (powerNoise > MAX_POWER_NOISE) { e.pass = false; why.append("power chatter; "); }
+            if (m.steadyStateError > MAX_SS_RPM)
+                { e.pass = false; why.append(String.format("SS error %.0f rpm @%.0f; ", m.steadyStateError, targets[k])); }
+            if (powerNoise > MAX_POWER_NOISE)
+                { e.pass = false; why.append(String.format("power chatter %.3f @%.0f; ", powerNoise, targets[k])); }
             e.summary = String.format("kP=%.3f kI=%.3f last step: %s", kP, kI, m);
         }
         shooter.off();
-        if (!e.pass) e.summary = why + e.summary;
+        // a failing candidate must never beat a passing one just because its cost is a bit lower
+        if (!e.pass) { e.cost += FAIL_PENALTY; e.summary = why + e.summary; }
         status(String.format("eval kP=%.3f kI=%.3f cost=%.2f %s", kP, kI, e.cost, e.pass ? "PASS" : "fail"));
         return e;
     }
