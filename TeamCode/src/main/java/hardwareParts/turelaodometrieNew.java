@@ -125,18 +125,33 @@ public class turelaodometrieNew {
 
     /**
      * Limitele mecanice (grade fata de robot) ca sa nu se rasuceasca cablurile.
-     * Cursa totala: 270 grade, adica 135 de fiecare parte fata de pozitia drept in fata.
+     * Cursa totala: 360 grade, adica 180 de fiecare parte fata de pozitia drept in fata.
+     * LIMIT_BUFFER_DEG: motorul se opreste cu atata grade inainte de limita fizica (pentru inerție).
      */
     public static double MIN_REL_DEG = -180.0;
     public static double MAX_REL_DEG = 180.0;
+    public static double LIMIT_BUFFER_DEG = 3.0;
 
-    public static double kP = 0.02;
-    public static double kD = 0.0008;
+    /**
+     * Unghiul encoderului absolut (0..360) cand turela e dreapta in fata robotului.
+     * Setat o singura data cu saveHomeHere() si salvat in biobuzz_gains.json.
+     * NaN = necalibrat (foloseste pozitia curenta drept zero, comportamentul vechi).
+     */
+    public static double ENCODER_HOME_DEG = Double.NaN;
+
+    public static double kP = 0.0215505;
+    public static double kD = 0.00191560;
     /** Feedforward pe viteza de rotatie a robotului (putere per grad/secunda). */
-    public static double kFF = 0.0015;
+    public static double kFF = 0.0009578;
     /** Putere minima pentru a invinge frecarea cand e in afara zonei moarte. */
-    public static double kS = 0.04;
-    public static double MAX_POWER = 0.2;
+    public static double kS = 0.155164;
+    /**
+     * kS se reduce liniar spre 0 pana la aceasta eroare (grade).
+     * Elimina overshoot-ul cauzat de rasturnarea brusca a kS cand eroarea trece prin 0.
+     * Pune 0 ca sa dezactivezi taper-ul (comportament vechi).
+     */
+    public static double kS_TAPER_DEG = 8.0;
+    public static double MAX_POWER = 0.6;
     /** Scaleaza puterea cu 12V/baterie, ca aceleasi castiguri sa mearga la orice tensiune. */
     public static boolean VOLTAGE_COMP = true;
 
@@ -148,7 +163,7 @@ public class turelaodometrieNew {
      * Raportul turelei din CAD: fulie GT2 30T pe motor -> curea -> GT2 180T pe turela = 6:1.
      * Encoderul AndyMark e pe arborele motorului, deci face 6 rotatii la o rotatie a turelei.
      */
-    public static double RAPORT_TURELA = 180.0 / 30.0;
+    public static double RAPORT_TURELA = 175.0 / 30.0;
     /**
      * Motorul e bar (6000 rpm), deci arborele cu encoderul absolut poate face peste o rotatie intre
      * doua loop-uri. Rotatiile se numara din encoderul incremental al motorului (cablul de encoder
@@ -175,6 +190,14 @@ public class turelaodometrieNew {
 
     /** Pozitia (grade fata de robot) pentru modul EMERGENCY FIX. */
     public static double FIXA_REL_DEG = 0.0;
+
+    /**
+     * Rata maxima de schimbare a tintei PD (grade/secunda).
+     * Evita saltul brusc la activarea urmarire (apasare X):
+     * slewedDesiredDeg porneste din pozitia curenta si urca lin spre tinta reala.
+     * 180 deg/s = 0.5 s pentru a parcurge 90 grade.
+     */
+    public static double DESIRED_SLEW_RATE = 180.0;
 
     // ================= HARDWARE =================
     public final DcMotor motorTurela;
@@ -233,6 +256,8 @@ public class turelaodometrieNew {
     private double lastTargetHeadingDeg = 0.0;
     /** Unghiul encoderului (0..360) cand turela e drept in fata; citit la init. */
     private double encoderZeroDeg = 0.0;
+    /** Unghiul turelei nefiltrat (inainte de ENCODER_FILTER); folosit pentru protectia la limite. */
+    public double rawRelDeg = 0.0;
     private double filteredEnc = Double.NaN;
     /** Ultima citire bruta a encoderului si unghiul total (multi-tura) fata de zero. */
     private double lastRawEnc = Double.NaN;
@@ -246,6 +271,8 @@ public class turelaodometrieNew {
     private double headingRateDegPerSec = 0.0;
     private long lastNanos = 0;
     private boolean holding = false;
+    /** Tinta interpolata (slew rate limiter pe desiredRelDeg). */
+    private double slewedDesiredDeg = 0.0;
 
     // ===== MANUAL TRIM (peste odometrie, grade) =====
     private double manualTrim = 0.0;
@@ -294,14 +321,20 @@ public class turelaodometrieNew {
         motorTurela = hw.get(DcMotor.class, "motorTurela");
         motorTurela.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         motorTurela.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
-        motorTurela.setDirection(DcMotorSimple.Direction.FORWARD);
+        motorTurela.setDirection(DcMotorSimple.Direction.REVERSE);
         encoder = new absoluteEncoder(hw);
         for (VoltageSensor vs : hw.getAll(VoltageSensor.class)) { batterySensor = vs; break; }
-        GainStore.applyTurret(); // castigurile salvate de AutoTuneTurret (daca exista)
+        GainStore.applyTurret();     // gainurile salvate de AutoTuneTurret
+        GainStore.applyTurretHome(); // calibrarea "fata robot" salvata cu saveHomeHere()
 
-        // dupa autonomie pastram zero-ul ei; altfel pozitia de acum inseamna drept in fata
+        // prioritate: 1) zero din autonomie  2) calibrare salvata  3) pozitia curenta
         if (SharedAutoData.hasTurretZero) {
             encoderZeroDeg = SharedAutoData.turretZeroDeg;
+        } else if (!Double.isNaN(ENCODER_HOME_DEG)) {
+            encoder.update();
+            encoderZeroDeg = ENCODER_HOME_DEG;
+            filteredEnc = Double.NaN;
+            lastRawEnc = Double.NaN;
         } else {
             setZeroAici();
         }
@@ -313,6 +346,31 @@ public class turelaodometrieNew {
         encoderZeroDeg = wrap360(encoder.angle);
         filteredEnc = Double.NaN;
         lastRawEnc = Double.NaN;
+    }
+
+    /**
+     * Salveaza pozitia curenta ca "fata robotului" (0 grade) in biobuzz_gains.json.
+     * Apeleaza o singura data, cu turela pozitionata drept in fata.
+     * De atunci inainte, la fiecare pornire turela se intoarce automat la aceasta pozitie in INIT.
+     */
+    public void saveHomeHere() {
+        encoder.update();
+        double homeDeg = wrap360(encoder.angle);
+        ENCODER_HOME_DEG = homeDeg;
+        encoderZeroDeg = homeDeg;
+        filteredEnc = Double.NaN;
+        lastRawEnc = Double.NaN;
+        GainStore.saveTurretHome(homeDeg);
+    }
+
+    /**
+     * Permite motorului sa se miste spre 0 grade (fata robotului) inca din INIT.
+     * Apeleaza inainte de init loop in TeleOp. Functioneaza corect doar dupa saveHomeHere().
+     */
+    public void permiteMotorInit() {
+        motorPermis = true;
+        turelaFixaActive = false;
+        turelaStart = false;
     }
 
     public double getEncoderZeroDeg() {
@@ -372,6 +430,7 @@ public class turelaodometrieNew {
         lastRawEnc = raw;
 
         double turela = ENCODER_DIR * encTotalDeg / RAPORT_TURELA;
+        rawRelDeg = turela; // nefiltrat — folosit pentru protectia la limite
         if (Double.isNaN(filteredEnc)) filteredEnc = turela;
         filteredEnc += ENCODER_FILTER * (turela - filteredEnc);
         return filteredEnc;
@@ -438,6 +497,7 @@ public class turelaodometrieNew {
         errorDeg = wrap180(targetHeadingDeg - headingWrappedDeg);
 
         boolean tracking = turelaStart && !turelaFixaActive;
+        boolean controlActiv = tracking || turelaFixaActive;
         double ff = 0.0;
 
         if (turelaFixaActive) {
@@ -446,13 +506,21 @@ public class turelaodometrieNew {
             desiredRelDeg = errorDeg + manualTrim;
             ff = -headingRateDegPerSec * kFF;  // robotul se roteste => turela compenseaza
         } else {
-            desiredRelDeg = 0.0;               // oprit: turela drept in fata
+            desiredRelDeg = 0.0;               // doar pentru telemetrie
         }
         desiredRelDeg = Range.clip(desiredRelDeg, MIN_REL_DEG, MAX_REL_DEG);
 
         // ===== Controller pe encoderul absolut =====
         currentRelDeg = readTurretRelDeg();
-        turretErrorDeg = desiredRelDeg - currentRelDeg;
+
+        // Slew rate limiter: cand e inactiv urmareste pozitia curenta → la activare porneste lin
+        if (!controlActiv) {
+            slewedDesiredDeg = currentRelDeg;
+        } else {
+            double maxSlew = DESIRED_SLEW_RATE * dt;
+            slewedDesiredDeg += Range.clip(desiredRelDeg - slewedDesiredDeg, -maxSlew, maxSlew);
+        }
+        turretErrorDeg = slewedDesiredDeg - currentRelDeg;
 
         double absErr = Math.abs(turretErrorDeg);
         if (absErr <= TOLERANCE_DEG) holding = true;
@@ -461,18 +529,26 @@ public class turelaodometrieNew {
         double deriv = (turretErrorDeg - lastTurretError) / dt;
         lastTurretError = turretErrorDeg;
 
+        double ksScale = (kS_TAPER_DEG > 0)
+                ? Math.min(1.0, Math.abs(turretErrorDeg) / kS_TAPER_DEG)
+                : 1.0;
         double p = 0.0;
-        if (!holding) {
-            p = kP * turretErrorDeg + kD * deriv + ff + kS * Math.signum(turretErrorDeg);
-        } else if (tracking) {
-            p = ff; // mentine feedforward-ul cat timp robotul se roteste
+        if (controlActiv) {
+            if (!holding) {
+                p = kP * turretErrorDeg + kD * deriv + ff + kS * Math.signum(turretErrorDeg) * ksScale;
+            } else if (tracking) {
+                p = ff; // mentine feedforward-ul cat timp robotul se roteste
+            }
         }
+        // p=0 cand !controlActiv → frana pasiva BRAKE, fara jitter de la kS
         p *= voltageScale();
         p = Range.clip(p, -MAX_POWER, MAX_POWER) * MOTOR_DIR;
 
-        // protectie la limite: nu impinge mai departe in afara intervalului
-        boolean beyondMax = currentRelDeg >= MAX_REL_DEG && (p * MOTOR_DIR) > 0;
-        boolean beyondMin = currentRelDeg <= MIN_REL_DEG && (p * MOTOR_DIR) < 0;
+        // protectie la limite: folosim rawRelDeg (nefiltrat) ca sa prindem depasirea imediat
+        double softMax = MAX_REL_DEG - LIMIT_BUFFER_DEG;
+        double softMin = MIN_REL_DEG + LIMIT_BUFFER_DEG;
+        boolean beyondMax = rawRelDeg >= softMax && (p * MOTOR_DIR) > 0;
+        boolean beyondMin = rawRelDeg <= softMin && (p * MOTOR_DIR) < 0;
         if (beyondMax || beyondMin) p = 0.0;
 
         if (!motorPermis) p = 0.0;   // in INIT turela nu se misca
@@ -493,8 +569,11 @@ public class turelaodometrieNew {
         telData("Salturi suspecte encoder", SALTURI_SUSPECTE);
         telData("Nepotrivire encodere (deg arbore)", "%.1f", nepotrivireDeg);
         telData("Turela desired rel", "%.2f", desiredRelDeg);
-        telData("Turela current rel", "%.2f", currentRelDeg);
+        telData("Turela slewed target", "%.2f", slewedDesiredDeg);
+        telData("Turela current rel (filt)", "%.2f", currentRelDeg);
+        telData("Turela raw rel", "%.2f", rawRelDeg);
         telData("Turela error", "%.2f", turretErrorDeg);
+        telData("Home calibrat", !Double.isNaN(ENCODER_HOME_DEG));
         telData("Robot rate (deg/s)", "%.1f", headingRateDegPerSec);
         telData("ManualTrim (deg)", "%.2f", manualTrim);
         telData("Power", "%.3f", power);

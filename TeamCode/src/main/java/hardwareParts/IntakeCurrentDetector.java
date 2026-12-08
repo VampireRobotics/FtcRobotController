@@ -12,7 +12,7 @@ public class IntakeCurrentDetector {
 
     // ===== Tunabile (se pot schimba in timpul rularii) =====
     /** Prag de curent [A] peste care consideram intake-ul "incarcat". CALIBREAZA pe robot. */
-    public double fullAmps = 4.0;
+    public double fullAmps =3.5;
     /** Cat timp continuu trebuie sa stea peste prag. */
     public long holdMs = 250;
     /** Dupa pornirea intake-ului ignoram curentul atata timp (curent de pornire). */

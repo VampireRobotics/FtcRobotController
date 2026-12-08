@@ -18,7 +18,7 @@ public class absoluteEncoder {
     public double angle;
 
     public absoluteEncoder(HardwareMap hardwareMap) {
-        encoder = hardwareMap.get(AnalogInput.class, "encoder");
+        encoder = hardwareMap.get(AnalogInput.class, "absolutehbe");
     }
 
     public void update() {

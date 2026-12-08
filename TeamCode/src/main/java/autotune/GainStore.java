@@ -33,6 +33,7 @@ public final class GainStore {
 
     public static final String SHOOTER = "shooter";
     public static final String TURRET = "turret";
+    public static final String TURRET_HOME = "turret_home";
     public static final String INTAKE = "intake";
     public static final String TRANSFER = "transfer";
     public static final String DRIVE = "drive";
@@ -149,6 +150,25 @@ public final class GainStore {
         turelaodometrieNew.kD = get(g, "kD", turelaodometrieNew.kD);
         turelaodometrieNew.kFF = get(g, "kFF", turelaodometrieNew.kFF);
         turelaodometrieNew.kS = get(g, "kS", turelaodometrieNew.kS);
+    }
+
+    /** Incarca calibrarea "fata robot" salvata cu saveTurretHome(). */
+    public static void applyTurretHome() {
+        Map<String, Double> g = gains(TURRET_HOME); // gains(), nu pending() — reincarca la fiecare init
+        if (g == null) return;
+        Double val = g.get("encoderHomeDeg");
+        if (val != null && !Double.isNaN(val)) turelaodometrieNew.ENCODER_HOME_DEG = val;
+    }
+
+    /** Salveaza unghiul encoderului absolut care corespunde cu fata robotului. */
+    public static void saveTurretHome(double encoderDeg) {
+        try {
+            Map<String, Double> gains = new HashMap<>();
+            gains.put("encoderHomeDeg", encoderDeg);
+            save(TURRET_HOME, gains, null, 0.0);
+        } catch (IOException e) {
+            // log silentios — nu crapa robotul
+        }
     }
 
     public static void applyIntake() {

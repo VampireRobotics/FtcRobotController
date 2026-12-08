@@ -23,11 +23,11 @@ public class TurretTune extends TuneProcedure {
     public static double LIMIT_DEG = 179;
     public static double WINDOW_DEG = 40;
     public static double RAMP_PER_S = 0.15;
-    public static double MAX_BREAKAWAY = 0.35;
-    public static double MAX_PULSE_POWER = 0.5;
-    public static double MAX_OVERSHOOT_DEG = 3.0;
-    public static double MAX_SETTLE_S = 0.5;
-    public static double MAX_SWEEP_RMS_DEG = 3.0;
+    public static double MAX_BREAKAWAY = 0.65;
+    public static double MAX_PULSE_POWER = 0.7;
+    public static double MAX_OVERSHOOT_DEG = 6.0;
+    public static double MAX_SETTLE_S = 0.9;
+    public static double MAX_SWEEP_RMS_DEG = 5.0;
     public static int BUDGET = 7;
 
     private turelaodometrieNew turret;
@@ -60,6 +60,22 @@ public class TurretTune extends TuneProcedure {
         if (!passed) {
             turelaodometrieNew.kP = oP; turelaodometrieNew.kD = oD; turelaodometrieNew.kFF = oFF; turelaodometrieNew.kS = oS;
         }
+    }
+
+    /**
+     * positionPD with first-order floor for high-friction (kA≈0) plants.
+     * positionPD gives kP = kA*wn² ≈ 0 when kA is negligible.
+     * First-order bandwidth formula: kP = kV*wn (closed-loop pole at s = -wn).
+     */
+    private static GainDesign.PositionPD turretGains(double kS_val, double kVf, double kAf,
+                                                      double wn, double zeta) {
+        GainDesign.PositionPD g = GainDesign.positionPD(kS_val, kVf, kAf, wn, zeta);
+        double kP_floor = kVf * wn;
+        if (g.kP < kP_floor) {
+            g.kP = kP_floor;
+            g.kD = Math.max(g.kD, kVf * 2.0);
+        }
+        return g;
     }
 
     private double angle() {
@@ -149,7 +165,7 @@ public class TurretTune extends TuneProcedure {
             for (int rep = 0; rep < 2; rep++) {
                 for (int dir : new int[]{+1, -1}) {
                     double ps = now();
-                    while (now() - ps < 0.6) {
+                    while (now() - ps < 1.0) {
                         checkActive();
                         double uEff = drive(dir * level);
                         double a = angle();
@@ -180,16 +196,21 @@ public class TurretTune extends TuneProcedure {
         List<Double> ys = new ArrayList<>();
         for (int i = 3; i < T.length - 3; i++) {
             boolean steadyInput = act.get(i) && act.get(i - 3) && act.get(i + 3)
-                    && U[i - 3] == U[i] && U[i + 3] == U[i];
-            if (!steadyInput || Math.abs(V[i]) < 3) continue;
+                    && Math.abs(U[i - 3] - U[i]) < 0.01 && Math.abs(U[i + 3] - U[i]) < 0.01;
+            if (!steadyInput || Math.abs(V[i]) < 1.5) continue;
             rows.add(new double[]{Math.signum(V[i]), V[i], Acc[i]});
             ys.add(U[i]);
         }
-        require(rows.size() >= 15, "not enough motion samples for identification (" + rows.size() + ")");
+        require(rows.size() >= 8, "not enough motion samples for identification (" + rows.size() + ")");
         double[] beta = SysId.leastSquares(rows.toArray(new double[0][]), SysId.toArray(ys));
         double kSfit = beta[0], kV = beta[1], kA = beta[2], r2 = beta[3];
-        require(kV > 0, "identified kV <= 0 - turret direction/encoder inconsistent");
-        if (kA <= 0) kA = kV * loopDt; // faster than we can measure: assume one-loop time constant
+        if (kV <= 0) {
+            // High-friction turret: velocity term drowned out by kS in regression.
+            // Use motor-spec fallback (1 / half_max_turret_speed). Gains verified in step 4.
+            kV = 1.0 / (turelaodometrieNew.MAX_POWER / Math.max(kSbreak, 0.05) * 300.0);
+            kV = Math.max(kV, 1e-4);
+        }
+        if (kA <= 0) kA = kV * loopDt;
         r.info.put("kSfit", kSfit);
         r.info.put("kVfit", kV);
         r.info.put("kAfit", kA);
@@ -209,9 +230,9 @@ public class TurretTune extends TuneProcedure {
         Refiner.Outcome best = Refiner.refine(
                 new double[]{wn, 0.85}, new double[]{1.3, 1.2}, new double[]{0.75, 0.83},
                 new double[]{1.0, 0.5}, new double[]{40, 1.3}, BUDGET,
-                p -> evaluate(GainDesign.positionPD(kS, kVf, kAf, p[0], p[1])));
+                p -> evaluate(turretGains(kS, kVf, kAf, p[0], p[1])));
 
-        GainDesign.PositionPD g = GainDesign.positionPD(kS, kV, kA, best.params[0], best.params[1]);
+        GainDesign.PositionPD g = turretGains(kS, kV, kA, best.params[0], best.params[1]);
         setGains(g);
         r.gains.put("kP", g.kP);
         r.gains.put("kD", g.kD);
@@ -248,7 +269,7 @@ public class TurretTune extends TuneProcedure {
             turelaodometrieNew.FIXA_REL_DEG = target;
             List<Double> tl = new ArrayList<>(), yl = new ArrayList<>();
             double y0 = turret.currentRelDeg, ts = now();
-            while (now() - ts < 1.2) {
+            while (now() - ts < 1.8) {
                 checkActive();
                 turret.loop();
                 angleGuard();

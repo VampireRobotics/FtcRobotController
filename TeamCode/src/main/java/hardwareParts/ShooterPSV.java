@@ -37,9 +37,9 @@ public class ShooterPSV {
 
     // ===== PSV Constants (tunable via Dashboard) =====
     public static double kS = 0;  // offset static (putere minima la pornire)
-    public static double kV = 1.31323;   // feedforward: kS + kV*(RPM/MAX_RPM) = putere motor
-    public static double kP = 8.65548;   // proportional: corecteaza eroarea reziduala
-    public static double kI = 21.9766;   // integral (0 = oprit); setat de AutoTuneShooter doar daca e nevoie
+    public static double kV = 1.22009;   // feedforward: kS + kV*(RPM/MAX_RPM) = putere motor
+    public static double kP = 3.66028;   // proportional: corecteaza eroarea reziduala
+    public static double kI = 0;   // integral (0 = oprit); setat de AutoTuneShooter doar daca e nevoie
     public static double I_MAX = 0.15; // limita contributiei integrale (putere)
     /** Scaleaza comanda cu 12V/baterie, ca aceleasi castiguri sa mearga la orice tensiune. */
     public static boolean VOLTAGE_COMP = true;
@@ -48,17 +48,17 @@ public class ShooterPSV {
     public static double MIN_CMD = 0.05;
 
     // ===== Constants =====
-    public static double VEL_ALPHA = 0.262312; // filtru EMA pe RPM (setat de AutoTuneShooter)
+    public static double VEL_ALPHA = 0.297762; // filtru EMA pe RPM (setat de AutoTuneShooter)
     public static final double COAST_POWER = 0.8;
-    public static double maxRPM = 4664; // MAX RPM TARGET
+    public static double maxRPM = 4969; // MAX RPM TARGET
     public static double ANGLE_ADJUST = 0.05;
     public static double angleAdjustCircle = 0.030;
 
     // ===== Unghi per zona distanta (tunable din Dashboard) =====
-    public static double ANGLE_NEAR     = 0.8;   // distanta < 44in
-    public static double ANGLE_MID      = 0.37;  // distanta 44–108in, in banda
-    public static double ANGLE_MID_MAX  = 0.39;   // limita superioara la ajustare in 44–108in
-    public static double ANGLE_FAR      = 0.05;  // distanta > 108in
+    public static double ANGLE_NEAR     = 0.85;   // distanta < 44in
+    public static double ANGLE_MID      = 0.82;  // distanta 44–108in, in banda
+    public static double ANGLE_MID_MAX  = 0.80;   // limita superioara la ajustare in 44–108in
+    public static double ANGLE_FAR      = 0.75;  // distanta > 108in
 
     private final double thresholdRPM = 100; // RPM THRESHOLD
 

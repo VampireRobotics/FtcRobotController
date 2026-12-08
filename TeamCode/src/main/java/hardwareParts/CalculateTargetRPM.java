@@ -32,7 +32,7 @@ public class CalculateTargetRPM {
             24, 36, 43.9, 44, 54, 64, 76, 88, 100, 108
     };
 
-    public static double[] rpm = {2500, 2600, 2700, 2800, 2900, 3000, 3100, 3200, 3300, 3400
+    public static double[] rpm = {3300, 3300, 3400, 3500, 3800, 4000, 4200, 4400, 4600, 4600
     };
 
     private static final double G_IN_S2 = 386.09;

@@ -18,6 +18,7 @@ import hardwareParts.ShooterPSVBlue;
 import hardwareParts.limelightBB;
 import hardwareParts.turelaodometrieNew;
 import localization.PedroLocalization;
+import senzori.Rgb_indicator;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 import util.FieldCoords;
 
@@ -28,6 +29,7 @@ public class teleopBioBuzzBlue extends LinearOpMode {
     public Sasiu sasiu;
     public IntakeBiobuzz intake;
     public ShooterPSVBlue shooter;
+    public Rgb_indicator rgb;
     public turelaodometrieNew turela;
     public CalculateTargetRPM calcRPM;
 
@@ -69,6 +71,8 @@ public class teleopBioBuzzBlue extends LinearOpMode {
 
         sasiu   = new Sasiu(hardwareMap, telemetry);
         intake  = new IntakeBiobuzz(hardwareMap, telemetry);
+        rgb     = new Rgb_indicator(hardwareMap);
+        rgb.light_off();
         calcRPM = new CalculateTargetRPM();
         shooter = new ShooterPSVBlue(hardwareMap, telemetry, calcRPM);
         turela  = new turelaodometrieNew(hardwareMap);
@@ -113,11 +117,15 @@ public class teleopBioBuzzBlue extends LinearOpMode {
 
         shooter.init();
         turela.init();
+        // Daca saveHomeHere() a fost chemat vreodata, turela se va intoarce la fata robotului in INIT.
+        // Daca nu a fost calibrata inca, apasa TRIANGLE cu turela dreapta in fata pentru calibrare.
+        turela.permiteMotorInit();
+        turela.enableTurelaFixa(); // merge activ la 0° in INIT (fata robot)
 
         // Manuta de blocaj pe pozitia BLOCAT la init
         intake.stopper.setPosition(IntakeBiobuzz.STOPPER_BLOCAT);
 
-        // --- Init loop: turela citeste pose-ul dar nu se misca (motorPermis = false) ---
+        // --- Init loop: turela merge la 0 grade (fata robot) daca e calibrata ---
         while (!isStarted() && !isStopRequested()) {
             // tinuta pe BLOCAT tot init-ul (si urmareste STOPPER_BLOCAT daca il schimbi din Dashboard)
             intake.stopper.setPosition(IntakeBiobuzz.STOPPER_BLOCAT);
@@ -125,22 +133,35 @@ public class teleopBioBuzzBlue extends LinearOpMode {
                 localization.update();
                 updateShooterFromPose();
             }
+
+            // --- TRIANGLE in INIT: calibreaza "fata robotului" ---
+            if (gamepad1.triangleWasPressed()) {
+                turela.saveHomeHere();
+                telemetry.addLine(">> HOME SALVAT! Turela calibrata.");
+            }
+
             turela.loop();
             shooter.read();
             shooter.update();
             shooter.write();
             telemetry.addLine("=== INIT LOOP (BLUE) ===");
+            telemetry.addData("Turela home calibrat", !Double.isNaN(hardwareParts.turelaodometrieNew.ENCODER_HOME_DEG));
+            if (Double.isNaN(hardwareParts.turelaodometrieNew.ENCODER_HOME_DEG)) {
+                telemetry.addLine("!! Pozitioneaza turela DREPT INAINTE si apasa TRIANGLE !!");
+            } else {
+                telemetry.addData("Turela rel (merge la 0)", "%.1f deg", turela.currentRelDeg);
+            }
             telemetry.update();
         }
 
         waitForStart();
+        turela.enableTurelaFixa(); // tine pozitia fixa (0°) tot meciul
 
         shooter.enableAutoAngle(false);
         shooter.autocircleAngle(false);
         shooter.off();
         shooter.setTargetRPM(0.0);
         turela.permiteMotor();
-        turela.disableSearchOdometrie();
         useDynamicPower = false;
 
         // ===================== MAIN LOOP =====================
@@ -152,37 +173,36 @@ public class teleopBioBuzzBlue extends LinearOpMode {
                 limelightPose.updateRobotOrientation(localization.getHeadingDeg());
             }
 
-            // --- CROSS: porneste shooter + urmarire turela + dynamic power ---
+            // --- CROSS: porneste shooter ---
             if (gamepad1.crossWasPressed()) {
                 useDynamicPower = true;
                 shooter.on();
                 shooter.enableAutoAngle(true);
                 shooter.autocircleAngle(false);
-                turela.enableSearchOdometrie();
             }
 
-            // --- SQUARE: opreste shooter + turela reset ---
+            // --- SQUARE: opreste shooter ---
             if (gamepad1.squareWasPressed()) {
                 useDynamicPower = false;
                 shooter.enableAutoAngle(false);
                 shooter.autocircleAngle(false);
                 shooter.off();
-                turela.disableSearchOdometrie();
-                turela.init();
             }
 
-            // --- CIRCLE: reset pozitie ---
+            // --- CIRCLE: reset pozitie localizare ---
             if (gamepad1.circleWasPressed()) {
                 Pose circlePose = FieldCoords.dinStangaJos(104, 60, Math.toRadians(180));
-                if (localization != null) localization.resetPose(circlePose);
-                else if (follower != null) follower.setPose(circlePose);
+                if (localization != null) {
+                    localization.resetPose(circlePose);
+                } else if (follower != null) {
+                    follower.setPose(circlePose);
+                }
             }
 
-            // --- DPAD: trim turela / emergency fix ---
+            // --- DPAD: trim turela stanga/dreapta, up = reset trim ---
             if (gamepad1.dpadLeftWasPressed())  turela.trimLeft();
             if (gamepad1.dpadRightWasPressed()) turela.trimRight();
             if (gamepad1.dpadUpWasPressed())    turela.resetTrim();
-            if (gamepad1.dpadDownWasPressed())  turela.enableTurelaFixa();
 
             // --- Shooter + turela loop ---
             if (localization != null) updateShooterFromPose();
@@ -216,21 +236,22 @@ public class teleopBioBuzzBlue extends LinearOpMode {
             boolean polenActiv = driveToPolen != null && driveToPolen.isActiv();
             if (polenActiv) driveToPolen.update();
 
-            // --- Detectie amperaj transfer (4 bile = intake in reverse) ---
+            // --- Detectie amperaj transfer (4 bile ~7.25A = transfer reverse) ---
             boolean transferFull = intake.updateTransferDetector(intake.targetTransferRPM > 0);
+            if (transferFull) rgb.light_purple(); else rgb.light_off();
 
             // --- Control intake + transfer ---
             if (gamepad1.right_bumper) {
                 // shooting — intake.shoot() a setat deja motoarele, nu suprascriem
             } else if (gamepad1.left_trigger > 0.1) {
-                // outtake / desfundare — are prioritate si cand transferul e plin
-                intake.setIntakeRPM(-3000);
-                intake.setTransferRPM(-1650);
+                // outtake / desfundare — are prioritate
+                intake.setIntakeRPM(-4000);
+                intake.setTransferRPM(-4000);
             } else if (transferFull) {
-                // 4 bile detectate: intake in reverse (setat deja de updateTransferDetector)
-                // transferul ramane la viteza curenta ca bile sa avanseze spre shooter
+                // 4 bile detectate: transfer in reverse (setat de updateTransferDetector), oprim intake
+                intake.stop();
             } else if (gamepad1.right_trigger > 0.1) {
-                intake.setIntakeRPM(4500);
+                intake.setIntakeRPM(2000);
                 intake.setTransferRPM(3245);
             } else if (polenActiv && driveToPolen.vreaIntake()) {
                 intake.setIntakeRPM(PolenSearchDrive.INTAKE_RPM);
@@ -298,9 +319,11 @@ public class teleopBioBuzzBlue extends LinearOpMode {
                 telemetry.addLine("!!! OVERRIDE URGENTA: " + (emergOuttake ? "OUTTAKE" : "INTAKE") + " !!!");
             }
             telemetry.addData("Transfer A filtrat", "%.2f (plin: %b)", intake.getTransferFilteredAmps(), transferFull);
-            telemetry.addData("Turela rel / eroare (deg)", "%.1f / %.1f", turela.currentRelDeg, turela.turretErrorDeg);
+            telemetry.addData("Turela rel / raw / eroare", "%.1f / %.1f / %.1f deg",
+                    turela.currentRelDeg, turela.rawRelDeg, turela.turretErrorDeg);
             telemetry.addData("Turela trim (deg)", "%.1f", turela.getManualTrim());
             telemetry.addData("Turela tracking / fix", turela.turelaStart + " / " + turela.isTurelaFixaActive());
+            telemetry.addData("Turela home calibrat (TRIANGLE)", !Double.isNaN(hardwareParts.turelaodometrieNew.ENCODER_HOME_DEG));
             if (localization != null && localization.getPose() != null) {
                 Pose p = localization.getPose();
                 telemetry.addData("Pozitie X / Y", "%.1f / %.1f", p.x(), p.y());
