@@ -28,14 +28,14 @@ public class FieldCoords {
 
     // ===== Cosurile =====
     /** X-ul HIVE-urilor: centrul terenului (72) -/+ jumatate din 25.5 (Figura 9-10). */
-    public static double HIVE_X_BLUE = 84.75;
-    public static double HIVE_X_RED = 59.25;
+    public static double HIVE_X_BLUE = 83.0;
+    public static double HIVE_X_RED = 59.0;
 
     /**
      * |Y| al centrului deschiderii CELL-ului de sus. Estimat din Figurile 9-9 si 9-10
      * (HIVE inclinat la 30 grade). De verificat pe teren.
      */
-    public static double CELL_Y = 13.0;
+    public static double CELL_Y = 14.0;
 
     /** Cat trebuie sa treaca robotul de Y = 0 ca sa se schimbe cosul (anti-tremurat turela). */
     public static double HISTEREZA_Y = 2.0;

@@ -60,6 +60,9 @@ public class teleopBioBuzzRed extends LinearOpMode {
 
         sasiu    = new Sasiu(hardwareMap, telemetry);
         intake   = new IntakeBiobuzz(hardwareMap, telemetry);
+        // fara valori custom: RPM doar din tabel, tinta doar din manual (FieldCoords)
+        CalculateTargetRPM.RPM_MANUAL = 0.0;
+        CalculateTargetRPM.RPM_OFFSET = 0.0;
         calcRPM  = new CalculateTargetRPM();
         shooter  = new ShooterPSVRed(hardwareMap, telemetry, calcRPM);
 

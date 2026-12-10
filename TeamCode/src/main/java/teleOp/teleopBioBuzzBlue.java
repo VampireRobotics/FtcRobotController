@@ -73,6 +73,9 @@ public class teleopBioBuzzBlue extends LinearOpMode {
         intake  = new IntakeBiobuzz(hardwareMap, telemetry);
         rgb     = new Rgb_indicator(hardwareMap);
         rgb.light_off();
+        // fara valori custom: RPM doar din tabel, tinta doar din manual (FieldCoords)
+        CalculateTargetRPM.RPM_MANUAL = 0.0;
+        CalculateTargetRPM.RPM_OFFSET = 0.0;
         calcRPM = new CalculateTargetRPM();
         shooter = new ShooterPSVBlue(hardwareMap, telemetry, calcRPM);
         turela  = new turelaodometrieNew(hardwareMap);
@@ -326,7 +329,8 @@ public class teleopBioBuzzBlue extends LinearOpMode {
             telemetry.addData("Shooter ON / dynPower", shooter.on + " / " + useDynamicPower);
             telemetry.addData("ANGLE_ADJUST", ANGLE_ADJUST);
             telemetry.addData("TargetRPM (raw / filt)", "%.0f / %.0f", calcRPM.getRPMRaw(), calcRPM.getRPM());
-            telemetry.addData("Dist (in)", "%.2f", calcRPM.getDistance());
+            telemetry.addData("Dist 3D flywheel (in)", "%.2f", calcRPM.getDistance());
+            telemetry.addData("Dist orizontala (in)", "%.2f", calcRPM.getDistanceOrizontala());
             telemetry.addData("In fata cosului / dist OK", calcRPM.isInFataCosului() + " / " + calcRPM.isDistantaPosibila());
             if (emergIntake || emergOuttake) {
                 telemetry.addLine("!!! OVERRIDE URGENTA: " + (emergOuttake ? "OUTTAKE" : "INTAKE") + " !!!");

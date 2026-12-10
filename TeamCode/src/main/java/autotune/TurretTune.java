@@ -8,30 +8,47 @@ import java.util.List;
 import hardwareParts.turelaodometrieNew;
 
 /**
- * Turret auto-calibration for {@link turelaodometrieNew} (motor + absolute encoder, 6:1 belt).
+ * Turret auto-calibration for {@link turelaodometrieNew} (motor + absolute encoder, belt reduction).
  *
- * 1. Slow power ramp each way          -> breakaway kS, and a direction sanity check
- * 2. Escalating power pulses (+/-WINDOW) -> least squares  u*V/12 = kS*sgn(v) + kV*v + kA*a
- * 3. Pole placement                     -> kP, kD;  kFF = kV (cancels robot yaw rate)
- * 4. Steps + slow sweep with the real controller (FIX mode), greedy refinement of wn / zeta
+ * Fully automatic, no plant model is guessed:
+ * 1. Slow power ramp each way   -> breakaway kS, and a direction sanity check
+ * 2. Encoder noise at rest      -> aborts if the sensor is too noisy to hold a position
+ * 3. Ultimate-gain search       -> the REAL control loop (loop rate, filter lag, motor) is driven with P only,
+ *                                  kP is raised until the turret oscillates: Ku and the period Tu are measured.
+ *                                  kFF is estimated from the peak speed of the saturated steps (0 if unreliable)
+ * 4. Design from Ku / Tu        -> start kP = 0.15*Ku, kD = kP*0.125*Tu, kS = 0.3*breakaway (a simulation of
+ *                                  stiction + lag plants found this the most robust start)
+ * 5. Steps + slow sweep with the real controller (FIX mode), greedy refinement of f, Td/Tu, g
  *
  * Safety: the turret must start straight ahead (that position becomes 0); any reading beyond
- * +/-LIMIT_DEG aborts and cuts power.
+ * +/-LIMIT_DEG (+/-TEST_GUARD_DEG during the gain search) aborts and cuts power; the gain search clamps
+ * the power to TEST_MAX_POWER.
  */
 public class TurretTune extends TuneProcedure {
 
     public static double LIMIT_DEG = 179;
-    public static double WINDOW_DEG = 40;
     public static double RAMP_PER_S = 0.15;
     public static double MAX_BREAKAWAY = 0.65;
-    public static double MAX_PULSE_POWER = 0.7;
     public static double MAX_OVERSHOOT_DEG = 6.0;
     public static double MAX_SETTLE_S = 0.9;
     public static double MAX_SWEEP_RMS_DEG = 5.0;
     public static int BUDGET = 7;
 
+    /** Ultimate-gain search. */
+    public static double TEST_STEP_DEG = 15;
+    public static double TEST_MAX_POWER = 0.30;
+    public static double TEST_GUARD_DEG = 100;
+    public static double KP_CEIL = 0.6;
+    public static double KP_GROWTH = 1.35;
+    public static int KU_MAX_TRIALS = 18;
+    public static double MAX_NOISE_RMS_DEG = 1.0;
+
     private turelaodometrieNew turret;
     private double oP, oD, oFF, oS, oFilter, oFix;
+    private double oMaxPower, oTol, oRestart, oSlew, oTaper;
+    private boolean oApproach;
+    private double loopSum = 0;
+    private int loopN = 0;
     private boolean passed = false;
 
     @Override public String name() { return "Turret"; }
@@ -41,7 +58,7 @@ public class TurretTune extends TuneProcedure {
         return new String[]{
                 "Turret pointing STRAIGHT AHEAD before INIT (becomes 0 deg)",
                 "Turret free to swing +/-60 deg, cables clear",
-                "Takes ~90 s"};
+                "Takes ~2 min; the turret will oscillate a little during the gain search"};
     }
 
     @Override protected void setup(HardwareMap hw) {
@@ -50,32 +67,30 @@ public class TurretTune extends TuneProcedure {
         turret.setZeroAici();
         oP = turelaodometrieNew.kP; oD = turelaodometrieNew.kD; oFF = turelaodometrieNew.kFF; oS = turelaodometrieNew.kS;
         oFilter = turelaodometrieNew.ENCODER_FILTER; oFix = turelaodometrieNew.FIXA_REL_DEG;
+        oMaxPower = turelaodometrieNew.MAX_POWER; oTol = turelaodometrieNew.TOLERANCE_DEG;
+        oRestart = turelaodometrieNew.RESTART_ERROR_DEG; oSlew = turelaodometrieNew.DESIRED_SLEW_RATE;
+        oTaper = turelaodometrieNew.kS_TAPER_DEG;
+        oApproach = turelaodometrieNew.APPROACH_CONTROL;
+    }
+
+    private void restoreTestOverrides() {
+        turelaodometrieNew.MAX_POWER = oMaxPower;
+        turelaodometrieNew.TOLERANCE_DEG = oTol;
+        turelaodometrieNew.RESTART_ERROR_DEG = oRestart;
+        turelaodometrieNew.DESIRED_SLEW_RATE = oSlew;
+        turelaodometrieNew.kS_TAPER_DEG = oTaper;
+        turelaodometrieNew.APPROACH_CONTROL = oApproach;
     }
 
     @Override protected void stopHardware() {
         turret.setRawPower(0);
+        restoreTestOverrides();
         turelaodometrieNew.ENCODER_FILTER = oFilter;
         turelaodometrieNew.FIXA_REL_DEG = oFix;
         turret.disableTurelaFixa();
         if (!passed) {
             turelaodometrieNew.kP = oP; turelaodometrieNew.kD = oD; turelaodometrieNew.kFF = oFF; turelaodometrieNew.kS = oS;
         }
-    }
-
-    /**
-     * positionPD with first-order floor for high-friction (kA≈0) plants.
-     * positionPD gives kP = kA*wn² ≈ 0 when kA is negligible.
-     * First-order bandwidth formula: kP = kV*wn (closed-loop pole at s = -wn).
-     */
-    private static GainDesign.PositionPD turretGains(double kS_val, double kVf, double kAf,
-                                                      double wn, double zeta) {
-        GainDesign.PositionPD g = GainDesign.positionPD(kS_val, kVf, kAf, wn, zeta);
-        double kP_floor = kVf * wn;
-        if (g.kP < kP_floor) {
-            g.kP = kP_floor;
-            g.kD = Math.max(g.kD, kVf * 2.0);
-        }
-        return g;
     }
 
     private double angle() {
@@ -151,99 +166,186 @@ public class TurretTune extends TuneProcedure {
         r.info.put("breakawayPos", breakaway[0]);
         r.info.put("breakawayNeg", breakaway[1]);
 
-        // ---------------------------------------------------------- 2. pulses for kV, kA
-        status("2/4 system identification pulses");
-        List<Double> tl = new ArrayList<>(), al = new ArrayList<>(), ul = new ArrayList<>();
-        List<Boolean> act = new ArrayList<>();
-        double tStart = now();
-        int samples = 0;
-        double[] factors = {1.4, 1.9, 2.6, 3.5};
-        boolean stopEscalating = false;
-        for (double f : factors) {
-            if (stopEscalating) break;
-            double level = Math.min(MAX_PULSE_POWER, f * kSbreak);
-            for (int rep = 0; rep < 2; rep++) {
-                for (int dir : new int[]{+1, -1}) {
-                    double ps = now();
-                    while (now() - ps < 1.0) {
-                        checkActive();
-                        double uEff = drive(dir * level);
-                        double a = angle();
-                        tl.add(now() - tStart); al.add(a); ul.add(uEff); act.add(true); samples++;
-                        log.put("angle", a).put("u", uEff).send("pulse");
-                        if (dir * a > WINDOW_DEG) break;
-                    }
-                    turret.setRawPower(0);
-                    double rs = now(), peak = 0;
-                    while (now() - rs < 0.3) {
-                        checkActive();
-                        double a = angle();
-                        peak = Math.max(peak, dir * a);
-                        tl.add(now() - tStart); al.add(a); ul.add(0.0); act.add(false); samples++;
-                        log.put("angle", a).put("u", 0).send("pulse");
-                    }
-                    if (peak > WINDOW_DEG + 25) stopEscalating = true; // coasting too far: enough excitation
-                }
-            }
+        // ---------------------------------------------------------- 2. sensor noise at rest
+        status("2/5 encoder noise at rest");
+        hold(0.2);
+        List<Double> ns = new ArrayList<>();
+        double tn = now();
+        while (now() - tn < 0.6) {
+            checkActive();
+            double a = angle();
+            ns.add(a);
+            log.put("angle", a).send("noise");
         }
-        hold(0.3);
+        double noiseRms = SysId.std(SysId.toArray(ns));
+        r.info.put("noiseRmsDeg", noiseRms);
+        require(noiseRms <= MAX_NOISE_RMS_DEG, String.format(
+                "turret angle noise at rest %.2f deg rms (> %.1f): analog encoder wiring / ground / power; "
+                        + "the turret cannot hold a position with this sensor", noiseRms, MAX_NOISE_RMS_DEG));
 
-        double[] T = SysId.toArray(tl), A = SysId.toArray(al), U = SysId.toArray(ul);
-        double loopDt = T[T.length - 1] / Math.max(1, samples);
-        double[] V = SysId.derivative(T, A, 2);
-        double[] Acc = SysId.derivative(T, V, 2);
-        List<double[]> rows = new ArrayList<>();
-        List<Double> ys = new ArrayList<>();
-        for (int i = 3; i < T.length - 3; i++) {
-            boolean steadyInput = act.get(i) && act.get(i - 3) && act.get(i + 3)
-                    && Math.abs(U[i - 3] - U[i]) < 0.01 && Math.abs(U[i + 3] - U[i]) < 0.01;
-            if (!steadyInput || Math.abs(V[i]) < 1.5) continue;
-            rows.add(new double[]{Math.signum(V[i]), V[i], Acc[i]});
-            ys.add(U[i]);
-        }
-        require(rows.size() >= 8, "not enough motion samples for identification (" + rows.size() + ")");
-        double[] beta = SysId.leastSquares(rows.toArray(new double[0][]), SysId.toArray(ys));
-        double kSfit = beta[0], kV = beta[1], kA = beta[2], r2 = beta[3];
-        if (kV <= 0) {
-            // High-friction turret: velocity term drowned out by kS in regression.
-            // Use motor-spec fallback (1 / half_max_turret_speed). Gains verified in step 4.
-            kV = 1.0 / (turelaodometrieNew.MAX_POWER / Math.max(kSbreak, 0.05) * 300.0);
-            kV = Math.max(kV, 1e-4);
-        }
-        if (kA <= 0) kA = kV * loopDt;
-        r.info.put("kSfit", kSfit);
-        r.info.put("kVfit", kV);
-        r.info.put("kAfit", kA);
-        r.info.put("id_R2", r2);
-        r.info.put("loopDt_s", loopDt);
-
-        // ---------------------------------------------------------- 3. design
-        turelaodometrieNew.ENCODER_FILTER = oFilter;
-        double filterLag = loopDt * (1 - oFilter) / Math.max(oFilter, 1e-3);
-        double wn = GainDesign.chooseWn(kV, kA, loopDt, filterLag, 30);
-        final double kS = 0.9 * kSbreak, kVf = kV, kAf = kA;
-        r.info.put("designWn", wn);
-
-        // ---------------------------------------------------------- 4. verify + refine
-        status("3/4 closed-loop verification + refinement");
+        // ---------------------------------------------------------- 3. ultimate-gain search (real loop, P only)
+        status("3/5 gain search (the turret will oscillate a little)");
+        turelaodometrieNew.ENCODER_FILTER = oFilter; // the filter the robot really runs with
         turret.permiteMotor();
-        Refiner.Outcome best = Refiner.refine(
-                new double[]{wn, 0.85}, new double[]{1.3, 1.2}, new double[]{0.75, 0.83},
-                new double[]{1.0, 0.5}, new double[]{40, 1.3}, BUDGET,
-                p -> evaluate(turretGains(kS, kVf, kAf, p[0], p[1])));
+        turelaodometrieNew.kS = 0;
+        turelaodometrieNew.kD = 0;
+        turelaodometrieNew.kFF = 0;
+        turelaodometrieNew.kS_TAPER_DEG = 0;
+        turelaodometrieNew.TOLERANCE_DEG = 0.2;
+        turelaodometrieNew.RESTART_ERROR_DEG = 0.4;
+        turelaodometrieNew.DESIRED_SLEW_RATE = 1e5;
+        turelaodometrieNew.MAX_POWER = TEST_MAX_POWER;
+        turelaodometrieNew.APPROACH_CONTROL = false; // P pur, ca sa se vada oscilatia limita
+        turret.enableTurelaFixa();
 
-        GainDesign.PositionPD g = turretGains(kS, kV, kA, best.params[0], best.params[1]);
+        double thr = Math.max(1.0, 6 * noiseRms);
+        double kP = Math.max(0.002, 1.3 * kSbreak / TEST_STEP_DEG); // smallest gain that beats stiction on the step
+        double ku = Double.NaN, tu = Double.NaN, vPeakBest = 0;
+        int trials = 0;
+        for (; trials < KU_MAX_TRIALS && kP <= KP_CEIL; trials++) {
+            Trial tr = gainTrial(kP, trials % 2 == 0 ? 1 : -1, thr);
+            if (tr.saturated && !tr.limited) vPeakBest = Math.max(vPeakBest, tr.vPeak); // speed capped by the governor = not the motor's speed
+            status(String.format("kP=%.4f %s", kP, tr.sustained ? "oscillates (Tu=" + String.format("%.3f", tr.period) + " s)" : "stable"));
+            if (tr.sustained) { ku = kP; tu = tr.period; break; }
+            kP *= KP_GROWTH;
+        }
+        turret.setRawPower(0);
+        double loopDt = loopN > 0 ? loopSum / loopN : 0.02;
+        boolean noOsc = Double.isNaN(ku);
+        if (noOsc) { ku = Math.min(kP, KP_CEIL); tu = Math.max(0.15, 12 * loopDt); }
+        r.info.put("ultimateKu", ku);
+        r.info.put("ultimateTu_s", tu);
+        r.info.put("noOscillationUpToCeiling", noOsc ? 1.0 : 0.0);
+        r.info.put("gainTrials", (double) trials);
+        r.info.put("loopDt_s", loopDt);
+        require(tu >= 4 * loopDt, String.format(
+                "oscillation period %.3f s is shorter than 4 loop periods (%.3f s): loop too slow or sensor lag, "
+                        + "cannot design a stable controller", tu, 4 * loopDt));
+
+        // feedforward from the saturated step: kV ~ (u - kS)/v_peak; unreliable -> disabled (0), never guessed
+        double kFFest = 0;
+        if (vPeakBest > 20 && TEST_MAX_POWER > kSbreak) {
+            kFFest = Math.max(0, Math.min(0.003, 0.7 * (TEST_MAX_POWER - kSbreak) / vPeakBest));
+        }
+        r.info.put("peakSpeedDegPerS", vPeakBest);
+        r.info.put("speedLimitDegPerS", turret.speedLimitDegPerS);
+        r.info.put("kFFest", kFFest);
+
+        // ---------------------------------------------------------- 4/5. design from Ku/Tu + verify + refine
+        status("4/5 closed-loop verification + refinement");
+        restoreTestOverrides();
+        turelaodometrieNew.ENCODER_FILTER = oFilter;
+        final double kuF = ku, tuF = tu, kFFF = kFFest, kSb = kSbreak;
+        Refiner.Outcome best = Refiner.refine(
+                new double[]{0.15, 0.125, 0.3}, new double[]{1.4, 1.6, 1.6}, new double[]{0.75, 0.65, 0.6},
+                new double[]{0.05, 0.03, 0.05}, new double[]{0.5, 0.30, 1.0}, BUDGET,
+                p -> evaluate(designGains(kuF, tuF, kFFF, kSb, p)));
+
+        GainDesign.PositionPD g = designGains(kuF, tuF, kFFF, kSb, best.params);
         setGains(g);
         r.gains.put("kP", g.kP);
         r.gains.put("kD", g.kD);
         r.gains.put("kFF", g.kFF);
         r.gains.put("kS", g.kS);
-        r.info.put("wn", g.wn);
-        r.info.put("zeta", g.zeta);
+        r.info.put("kPfracOfKu", best.params[0]);
+        r.info.put("TdOverTu", best.params[1]);
+        r.info.put("kSfracOfBreakaway", best.params[2]);
         r.info.put("evaluations", (double) best.evaluations);
         r.passed = passed = best.eval.pass;
         r.message = best.eval.summary;
         return r;
+    }
+
+    private static GainDesign.PositionPD designGains(double ku, double tu, double kff, double kSbreak, double[] p) {
+        GainDesign.PositionPD g = new GainDesign.PositionPD();
+        g.kP = p[0] * ku;
+        g.kD = g.kP * p[1] * tu;
+        g.kFF = kff;
+        g.kS = p[2] * kSbreak;
+        g.wn = p[0];
+        g.zeta = p[1];
+        return g;
+    }
+
+    private static final class Trial {
+        boolean sustained, saturated, limited;
+        double period, vPeak;
+    }
+
+    private void testGuard() {
+        if (Math.abs(turret.currentRelDeg) > TEST_GUARD_DEG) {
+            turret.setRawPower(0);
+            throw new Abort(String.format("turret at %.0f deg during the gain search", turret.currentRelDeg));
+        }
+    }
+
+    /** One P-only step of +/-TEST_STEP_DEG with the real loop; reports whether it keeps oscillating. */
+    private Trial gainTrial(double kP, int dir, double thr) {
+        turelaodometrieNew.kP = kP;
+        turelaodometrieNew.FIXA_REL_DEG = 0;
+        double ts = now();
+        while (now() - ts < 0.6) { checkActive(); turret.loop(); testGuard(); }
+        double y0 = turret.currentRelDeg;
+        double target = dir * TEST_STEP_DEG;
+        turelaodometrieNew.FIXA_REL_DEG = target;
+
+        List<Double> tl = new ArrayList<>(), al = new ArrayList<>();
+        int hits0 = turret.speedLimitHits;
+        ts = now();
+        while (now() - ts < 1.4) {
+            checkActive();
+            turret.loop();
+            testGuard();
+            tl.add(now() - ts);
+            al.add(turret.currentRelDeg);
+            log.put("angle", turret.currentRelDeg).put("target", target).put("power", turret.power)
+                    .put("kP", kP).send("gain");
+        }
+        int n = tl.size();
+        Trial tr = new Trial();
+        tr.limited = turret.speedLimitHits > hits0;
+        if (n < 10) return tr;
+        loopSum += 1.4 / n;
+        loopN++;
+        double[] T = SysId.toArray(tl), A = SysId.toArray(al);
+
+        tr.saturated = kP * Math.abs(target - y0) >= TEST_MAX_POWER;
+        for (int i = 0; i + 3 < n && T[i] < 0.7; i++) {
+            tr.vPeak = Math.max(tr.vPeak, Math.abs(A[i + 3] - A[i]) / Math.max(T[i + 3] - T[i], 1e-3));
+        }
+
+        // error segments between zero crossings; the first segment is the approach, the rest are overshoots
+        List<Double> peaks = new ArrayList<>(), peakT = new ArrayList<>();
+        int sign = 0;
+        double segPeak = 0, segT = 0;
+        boolean first = true;
+        for (int i = 0; i < n; i++) {
+            double e = target - A[i];
+            int s = e > 0 ? 1 : (e < 0 ? -1 : sign);
+            if (sign != 0 && s != sign) {
+                if (!first) { peaks.add(segPeak); peakT.add(segT); }
+                first = false;
+                segPeak = 0;
+            }
+            sign = s;
+            if (Math.abs(e) > segPeak) { segPeak = Math.abs(e); segT = T[i]; }
+        }
+        if (!first) { peaks.add(segPeak); peakT.add(segT); }
+        // keep the run of overshoot peaks that are above the noise threshold
+        List<Double> pk = new ArrayList<>(), pt = new ArrayList<>();
+        for (int i = 0; i < peaks.size(); i++) {
+            if (peaks.get(i) >= thr) { pk.add(peaks.get(i)); pt.add(peakT.get(i)); }
+        }
+        int k = pk.size();
+        if (k >= 3) {
+            double last = pk.get(k - 1), prev = pk.get(k - 2);
+            boolean persistsToEnd = pt.get(k - 1) > 1.0;
+            tr.sustained = last >= 0.8 * prev && persistsToEnd;
+            double sumDt = 0;
+            for (int i = 1; i < k; i++) sumDt += pt.get(i) - pt.get(i - 1);
+            tr.period = 2.0 * sumDt / (k - 1);
+        }
+        return tr;
     }
 
     private static void setGains(GainDesign.PositionPD g) {
@@ -311,8 +413,8 @@ public class TurretTune extends TuneProcedure {
         if (worstOs > MAX_OVERSHOOT_DEG) { e.pass = false; why.append("overshoot; "); }
         if (worstSettle > MAX_SETTLE_S) { e.pass = false; why.append("slow settle; "); }
         if (rms > MAX_SWEEP_RMS_DEG) { e.pass = false; why.append("poor tracking; "); }
-        e.summary = why + String.format("wn=%.1f z=%.2f OS=%.1fdeg settle=%.2fs sweepRMS=%.1fdeg",
-                g.wn, g.zeta, worstOs, worstSettle, rms);
+        e.summary = why + String.format("kP=%.4f kD=%.5f kS=%.3f OS=%.1fdeg settle=%.2fs sweepRMS=%.1fdeg",
+                g.kP, g.kD, g.kS, worstOs, worstSettle, rms);
         status(String.format("eval cost=%.2f %s %s", e.cost, e.pass ? "PASS" : "fail", e.summary));
         return e;
     }

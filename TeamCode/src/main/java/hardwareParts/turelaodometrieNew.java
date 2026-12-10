@@ -119,7 +119,7 @@ public class turelaodometrieNew {
 
     // ================= TUNING (Dashboard) =================
     /** +1 / -1: sensul in care creste unghiul encoderului fata de sensul pozitiv al turelei (trigonometric). */
-    public static double ENCODER_DIR = 1.0;
+    public static double ENCODER_DIR = -1.0;
     /** Daca motorul fuge de tinta in loc sa mearga spre ea, pune -1. */
     public static double MOTOR_DIR = 1.0;
 
@@ -139,19 +139,40 @@ public class turelaodometrieNew {
      */
     public static double ENCODER_HOME_DEG = Double.NaN;
 
-    public static double kP = 0.0215505;
-    public static double kD = 0.00191560;
+    /**
+     * false = ignora gain-urile salvate de autotune (biobuzz_gains.json) si foloseste valorile de mai jos.
+     * Pune true dupa un AutoTune Turret care a dat PASS si care tine bine pozitia.
+     */
+    public static boolean USE_SAVED_GAINS = false;
+
+    public static double kP = 0.01;
+    public static double kD = 0.0002;
     /** Feedforward pe viteza de rotatie a robotului (putere per grad/secunda). */
-    public static double kFF = 0.0009578;
+    public static double kFF = 0.0; // 0 = fara feedforward (valoarea veche 0.0009578 era ghicita de autotune, nu masurata)
     /** Putere minima pentru a invinge frecarea cand e in afara zonei moarte. */
-    public static double kS = 0.015164;
+    public static double kS = 0.14; // ~0.8 x breakaway masurat (0.17)
     /**
      * kS se reduce liniar spre 0 pana la aceasta eroare (grade).
      * Elimina overshoot-ul cauzat de rasturnarea brusca a kS cand eroarea trece prin 0.
      * Pune 0 ca sa dezactivezi taper-ul (comportament vechi).
      */
-    public static double kS_TAPER_DEG = 12.0;
-    public static double MAX_POWER = 0.6;
+    public static double kS_TAPER_DEG = 3.0;
+    /**
+     * Plafon de putere. Viteza turelei peste breakaway (~0.17) creste cu (putere - 0.17), deci un plafon aproape de
+     * breakaway limiteaza viteza indiferent de motor si opreste depasirea/oscilatia. Prea lenta? ridica spre 0.3.
+     * Se hunteaza / depaseste? coboara spre 0.2.
+     */
+    public static double MAX_POWER = 0.22;
+
+    /**
+     * Limita de viteza de apropiere: turela nu are voie sa se apropie de tinta mai repede de
+     * APPROACH_MIN_DPS + APPROACH_GAIN * |eroare| (grade/s, relativ la tinta). Peste asta puterea se taie (BRAKE),
+     * deci turela ajunge la tinta in impulsuri mici in loc sa depaseasca si sa oscileze stanga-dreapta
+     * (motor rapid + frecare statica mare). Nu depinde de castiguri.
+     */
+    public static boolean APPROACH_CONTROL = true;
+    public static double APPROACH_GAIN = 6.0;
+    public static double APPROACH_MIN_DPS = 10.0;
     /** Scaleaza puterea cu 12V/baterie, ca aceleasi castiguri sa mearga la orice tensiune. */
     public static boolean VOLTAGE_COMP = true;
 
@@ -179,8 +200,21 @@ public class turelaodometrieNew {
     /** Peste diferenta asta (grade de arbore) intre cele doua encodere numaram o eroare. */
     public static double SALT_SUSPECT_DEG = 120.0;
 
+    /**
+     * Limita de viteza ca encoderul absolut sa tina pasul. Rotatiile arborelui se numara din diferenta intre doua
+     * citiri (vezi FOLOSESTE_ENCODER_MOTOR=false): peste o jumatate de rotatie (180 grade de arbore) intre doua
+     * iteratii numaratoarea se pierde. Limita = MAX_SHAFT_DEG_PER_LOOP grade de arbore pe iteratie, la cea mai
+     * lenta iteratie asteptata (max(WORST_LOOP_S, 2 * iteratia medie masurata)), convertita in grade de turela.
+     * Peste SPEED_SOFT_FRAC din limita puterea in sensul miscarii scade liniar la 0 la limita.
+     * Nu se aplica daca FOLOSESTE_ENCODER_MOTOR = true (rotatiile vin din encoderul motorului).
+     */
+    public static boolean SPEED_GOVERNOR = true;
+    public static double MAX_SHAFT_DEG_PER_LOOP = 100.0;
+    public static double WORST_LOOP_S = 0.05;
+    public static double SPEED_SOFT_FRAC = 0.8;
+
     /** Filtru pe unghiul turelei (0..1, mai mic = mai neted dar mai lent). */
-    public static double ENCODER_FILTER = 0.25;
+    public static double ENCODER_FILTER = 1.0; // 1.0 = fara filtru (filtrul adauga intarziere si destabilizeaza bucla); autotune-ul foloseste valoarea asta
     /** Filtru pe derivata (0..1, mai mic = mai neted). */
     public static double D_FILTER = 0.3;
     /** dt minim folosit la derivata (s), ca un loop foarte scurt sa nu dea spike. */
@@ -274,6 +308,18 @@ public class turelaodometrieNew {
     public int SALTURI_SUSPECTE = 0;
     private double lastTurretError = 0.0;
     private double derivFilt = 0.0;
+    // viteza turelei (din unghiul nefiltrat) si limitatorul de viteza
+    private double lastRawRelForSpeed = Double.NaN;
+    private double dtEma = 0.02;
+    private double lastSlewedForRate = Double.NaN;
+    private double targetSpeedFilt = 0.0;
+    private boolean encoderJump = false;
+    /** Viteza turelei masurata (grade/s, + = unghiul creste). */
+    public double turretSpeedDegPerS = 0.0;
+    /** Limita curenta de viteza (grade/s de turela), 0 = limitator oprit. */
+    public double speedLimitDegPerS = 0.0;
+    /** De cate ori a redus limitatorul puterea (pentru autotune / telemetrie). */
+    public int speedLimitHits = 0;
     // diagnostic zgomot tensiune encoder (fereastra 1 s)
     private long vWinStartMs = 0;
     private double vWinMin = 99, vWinMax = -99;
@@ -369,6 +415,7 @@ public class turelaodometrieNew {
         double homeDeg = wrap360(encoder.angle);
         ENCODER_HOME_DEG = homeDeg;
         encoderZeroDeg = homeDeg;
+        SharedAutoData.hasTurretZero = false; // calibrarea noua are prioritate fata de zero-ul din autonomie
         filteredEnc = Double.NaN;
         lastRawEnc = Double.NaN;
         GainStore.saveTurretHome(homeDeg);
@@ -396,6 +443,11 @@ public class turelaodometrieNew {
         filteredEnc = Double.NaN;
         lastHeadingForRate = Double.NaN;
         lastNanos = 0;
+        lastTurretError = 0.0;
+        derivFilt = 0.0;
+        lastRawRelForSpeed = Double.NaN;
+        turretSpeedDegPerS = 0.0;
+        slewedDesiredDeg = currentRelDeg;
         motorTurela.setPower(0);
     }
 
@@ -443,7 +495,7 @@ public class turelaodometrieNew {
             if (Math.abs(nepotrivireDeg) > SALT_SUSPECT_DEG) SALTURI_SUSPECTE++;
         } else {
             double delta = wrap180(raw - lastRawEnc);
-            if (Math.abs(delta) > SALT_SUSPECT_DEG) SALTURI_SUSPECTE++;
+            if (Math.abs(delta) > SALT_SUSPECT_DEG) { SALTURI_SUSPECTE++; encoderJump = true; }
             encTotalDeg += delta;
         }
         lastRawEnc = raw;
@@ -532,7 +584,18 @@ public class turelaodometrieNew {
         desiredRelDeg = Range.clip(desiredRelDeg, MIN_REL_DEG, MAX_REL_DEG);
 
         // ===== Controller pe encoderul absolut =====
+        encoderJump = false;
         currentRelDeg = readTurretRelDeg();
+
+        // viteza turelei din unghiul nefiltrat + limita de viteza (encoderul absolut trebuie sa tina pasul)
+        dtEma += 0.1 * (dt - dtEma);
+        if (!Double.isNaN(lastRawRelForSpeed)) {
+            turretSpeedDegPerS += 0.5 * ((rawRelDeg - lastRawRelForSpeed) / dt - turretSpeedDegPerS);
+        }
+        lastRawRelForSpeed = rawRelDeg;
+        speedLimitDegPerS = (SPEED_GOVERNOR && !FOLOSESTE_ENCODER_MOTOR)
+                ? MAX_SHAFT_DEG_PER_LOOP / Math.max(WORST_LOOP_S, 2.0 * dtEma) / RAPORT_TURELA
+                : 0.0;
 
         // Slew rate limiter: cand e inactiv urmareste pozitia curenta → la activare porneste lin
         if (!controlActiv) {
@@ -562,6 +625,17 @@ public class turelaodometrieNew {
                 p = ff; // mentine feedforward-ul cat timp robotul se roteste
             }
         }
+
+        // viteza tintei (slewed) pentru viteza de apropiere relativa
+        if (!Double.isNaN(lastSlewedForRate)) {
+            targetSpeedFilt += 0.5 * ((slewedDesiredDeg - lastSlewedForRate) / dt - targetSpeedFilt);
+        }
+        lastSlewedForRate = slewedDesiredDeg;
+        // limita de apropiere: daca turela se apropie prea repede de tinta, taie puterea (frana)
+        if (APPROACH_CONTROL && controlActiv && !holding) {
+            double closing = (turretSpeedDegPerS - targetSpeedFilt) * Math.signum(turretErrorDeg);
+            if (closing > APPROACH_MIN_DPS + APPROACH_GAIN * Math.abs(turretErrorDeg)) p = 0.0;
+        }
         // p=0 cand !controlActiv → frana pasiva BRAKE, fara jitter de la kS
         p *= voltageScale();
         p = Range.clip(p, -MAX_POWER, MAX_POWER) * MOTOR_DIR;
@@ -572,6 +646,18 @@ public class turelaodometrieNew {
         boolean beyondMax = rawRelDeg >= softMax && (p * MOTOR_DIR) > 0;
         boolean beyondMin = rawRelDeg <= softMin && (p * MOTOR_DIR) < 0;
         if (beyondMax || beyondMin) p = 0.0;
+
+        // limitator de viteza: nu accelera mai departe in sensul miscarii aproape de limita encoderului absolut
+        if (speedLimitDegPerS > 0) {
+            double vAbs = Math.abs(turretSpeedDegPerS);
+            double start = SPEED_SOFT_FRAC * speedLimitDegPerS;
+            if (vAbs > start && (p * MOTOR_DIR) * turretSpeedDegPerS > 0) {
+                p *= Math.max(0.0, 1.0 - (vAbs - start) / Math.max(speedLimitDegPerS - start, 1e-6));
+                speedLimitHits++;
+            }
+        }
+        // salt suspect al encoderului: numaratoarea poate fi pierduta, nu mai impinge in aceasta iteratie
+        if (encoderJump) p = 0.0;
 
         if (!motorPermis) p = 0.0;   // in INIT turela nu se misca
 
@@ -597,6 +683,8 @@ public class turelaodometrieNew {
         telData("Turela raw rel", "%.2f", rawRelDeg);
         telData("Turela error", "%.2f", turretErrorDeg);
         telData("Home calibrat", !Double.isNaN(ENCODER_HOME_DEG));
+        telData("Viteza turela / limita (deg/s)", "%.0f / %.0f", turretSpeedDegPerS, speedLimitDegPerS);
+        telData("Limitator viteza activari", speedLimitHits);
         telData("Robot rate (deg/s)", "%.1f", headingRateDegPerSec);
         telData("ManualTrim (deg)", "%.2f", manualTrim);
         telData("Power", "%.3f", power);

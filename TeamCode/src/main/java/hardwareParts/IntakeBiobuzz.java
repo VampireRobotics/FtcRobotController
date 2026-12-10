@@ -28,7 +28,7 @@ public class  IntakeBiobuzz {
     public Servo servoFlower;
     public static final double FLOWER_DOWN = 0.0;
     public static final double FLOWER_UP   = 0.35;
-    public static double STOPPER_BLOCAT  = 0.19;
+    public static double STOPPER_BLOCAT  = 0.175;
     public static double STOPPER_DESCHIS = 0;
     public static double Ll_apriltag = 0.82;
     public static double LL_bile = 0;

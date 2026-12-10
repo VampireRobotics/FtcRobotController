@@ -13,8 +13,8 @@ import util.FieldCoords;
  */
 @Config
 public class CalculateTargetRPM {
-    public static double DESCHIDERE_JOS_IN = 53.5;
-    public static double DESCHIDERE_SUS_IN = 65.6;
+    public static double DESCHIDERE_JOS_IN = 54.0;
+    public static double DESCHIDERE_SUS_IN = 69.0;
     public static double INALTIME_LANSARE_IN = 11.0;
     public static double DIAMETRU_ROATA_IN = 2.83;
     public static double EFICIENTA = 0.45;
@@ -28,8 +28,10 @@ public class CalculateTargetRPM {
      * Tabel distanta (inch) -> RPM. Distantele acopera ce se poate pe teren (cel mult ~105 in).
      * RPM-urile initiale sunt cele din calcul cu parametrii de mai sus, NU masurate.
      */
+    // Distante 3D (flywheel -> mijlocul deschiderii). Convertite din vechile distante orizontale
+    // 24,36,43.9,44,54,64,76,88,100,108 cu dh = 50.5 in. De recalibrat cu RPM_MANUAL.
     public static double[] distIn = {
-            24, 36, 43.9, 44, 54, 64, 76, 88, 100, 108
+            55.9, 62.0, 66.9, 67.0, 73.9, 81.5, 91.3, 101.5, 112.0, 119.2
     };
 
     public static double[] rpm = {3300, 3300, 3400, 3500, 3800, 4000, 4200, 4400, 4600, 4600
@@ -47,7 +49,10 @@ public class CalculateTargetRPM {
     private double tyTP = 0.0;
 
     // ===== distanta curenta (inch) =====
-    public double distanceRPM = 0.0;
+    /** true: distanta din tabel e masurata de la flywheel (3D) la mijlocul deschiderii. */
+    public static boolean DIST_3D = true;
+    public double distanceRPM = 0.0;          // folosita pentru tabelul RPM
+    private double distantaOrizontala = 0.0;  // pe podea
 
     // ===== rezultat RPM =====
     private double rpmRaw = 0.0;
@@ -71,12 +76,16 @@ public class CalculateTargetRPM {
         this.txTP = tx;
         this.tyTP = ty;
 
-        // distanta live
+        // distanta orizontala (pe podea, de la centrul robotului) si distanta 3D
+        // de la punctul de iesire (flywheel, INALTIME_LANSARE_IN) pana la mijlocul deschiderii
         double dx = txTP - xTP;
         double dy = tyTP - yTP;
-        distanceRPM = Math.hypot(dx, dy);
+        distantaOrizontala = Math.hypot(dx, dy);
+        double dh = (DESCHIDERE_JOS_IN + DESCHIDERE_SUS_IN) / 2.0 - INALTIME_LANSARE_IN;
+        distanceRPM = DIST_3D ? Math.hypot(distantaOrizontala, dh) : distantaOrizontala;
 
-        distantaPosibila = rpmDinTraiectorie(distanceRPM) > 0;
+        // traiectoria se calculeaza mereu cu distanta orizontala
+        distantaPosibila = rpmDinTraiectorie(distantaOrizontala) > 0;
 
         if (RPM_MANUAL > 0) {
             rpmRaw = RPM_MANUAL;
@@ -157,6 +166,7 @@ public class CalculateTargetRPM {
     public double getRPMRaw() { return rpmRaw; }
     public double getRPM() { return rpmFiltered; } // asta folosesti pe motor
     public double getDistance() { return distanceRPM; }
+    public double getDistanceOrizontala() { return distantaOrizontala; }
 
     public void setFilterAlpha(double a) {
         // clamp manual fara Range (ca sa ramana simplu)

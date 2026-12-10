@@ -166,6 +166,7 @@ public final class GainStore {
     }
 
     public static void applyTurret() {
+        if (!turelaodometrieNew.USE_SAVED_GAINS) return; // valorile din cod; vezi turelaodometrieNew.USE_SAVED_GAINS
         Map<String, Double> g = pending(TURRET);
         if (g == null) return;
         turelaodometrieNew.kP = get(g, "kP", turelaodometrieNew.kP);
