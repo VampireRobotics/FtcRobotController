@@ -20,14 +20,14 @@ public class Sasiu {
 
     // ===== Calibrare (setate de AutoTuneDrive; valorile implicite = comportamentul vechi) =====
     /** Putere minima ca roata sa porneasca (se adauga peste orice comanda nenula). */
-    public static double DRIVE_KS = 0.073;
+    public static double DRIVE_KS = 0.0824295; // vechi: 0.073
     /** Echilibru stanga/dreapta: stanga *= (1 - B), dreapta *= (1 + B), ca robotul sa mearga drept. */
-    public static double DRIVE_BALANCE = 0.0037;
+    public static double DRIVE_BALANCE = 0.0152481; // vechi: 0.0037
 
     /** Heading lock: cand stick-ul de rotire e lasat, robotul tine directia (IMU din Control Hub). */
     public static boolean HEADING_LOCK = false;
-    public static double HEADING_KP = 0.108;   // putere per grad
-    public static double HEADING_KD = 0.017;   // putere per grad/s
+    public static double HEADING_KP = 0.0501878;   // putere per grad (vechi: 0.108)
+    public static double HEADING_KD = 0.00913363;   // putere per grad/s (vechi: 0.017)
     /** Semnul vitezei de yaw cand turn > 0 (masurat de AutoTuneDrive). */
     public static double TURN_YAW_SIGN = -1.0;
     public static double HEADING_DEADBAND = 0.05;

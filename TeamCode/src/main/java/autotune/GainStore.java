@@ -49,14 +49,21 @@ public final class GainStore {
 
     public static synchronized JSONObject loadAll() {
         File f = file();
-        if (!f.exists()) return new JSONObject();
+        JSONObject o = readJson(f);
+        if (o == null) o = readJson(new File(f.getParentFile(), f.getName() + ".bak")); // corrupt / lost -> last backup
+        return o != null ? o : new JSONObject();                                         // else code defaults
+    }
+
+    /** Parsed file, or null if it is missing / unreadable / corrupt. */
+    private static JSONObject readJson(File f) {
+        if (f == null || !f.exists()) return null;
         try (InputStream in = new FileInputStream(f)) {
             byte[] buf = new byte[(int) f.length()];
             int off = 0, r;
             while (off < buf.length && (r = in.read(buf, off, buf.length - off)) > 0) off += r;
             return new JSONObject(new String(buf, 0, off, StandardCharsets.UTF_8));
         } catch (Exception e) {
-            return new JSONObject();   // corrupt or unreadable -> code defaults
+            return null;
         }
     }
 
@@ -89,11 +96,26 @@ public final class GainStore {
             }
             if (f.exists()) {
                 File bak = new File(dir, f.getName() + ".bak");
-                if (bak.exists()) //noinspection ResultOfMethodCallIgnored
-                    bak.delete();
-                if (!f.renameTo(bak)) throw new IOException("cannot back up " + f);
+                // keep a backup only if the current file is valid, so a corrupt file never replaces a good .bak
+                if (readJson(f) != null) {
+                    if (bak.exists()) //noinspection ResultOfMethodCallIgnored
+                        bak.delete();
+                    if (!f.renameTo(bak)) throw new IOException("cannot back up " + f);
+                } else {
+                    File bad = new File(dir, f.getName() + ".corrupt");
+                    if (bad.exists()) //noinspection ResultOfMethodCallIgnored
+                        bad.delete();
+                    //noinspection ResultOfMethodCallIgnored
+                    f.renameTo(bad);
+                }
             }
-            if (!tmp.renameTo(f)) throw new IOException("cannot write " + f);
+            if (!tmp.renameTo(f)) {
+                // never leave the store without a main file: put the backup back
+                File bak = new File(dir, f.getName() + ".bak");
+                if (!f.exists() && bak.exists()) //noinspection ResultOfMethodCallIgnored
+                    bak.renameTo(f);
+                throw new IOException("cannot write " + f);
+            }
         } catch (org.json.JSONException e) {
             throw new IOException(e);
         }

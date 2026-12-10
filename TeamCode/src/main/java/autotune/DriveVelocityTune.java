@@ -123,6 +123,8 @@ public class DriveVelocityTune extends TuneProcedure {
         runStart = positions();
         segS = FLOOR_SEG_S;
         require(!FLOOR_MODE || FLOOR_SEG_S >= 0.3, "FLOOR_SEG_S must be >= 0.3 s");
+        require(!FLOOR_MODE || FLOOR_TICKS_PER_M > 0,
+                "FLOOR_MODE needs FLOOR_TICKS_PER_M > 0 (travel guard would be disabled). Set it in Dashboard or use blocks mode.");
         if (FLOOR_MODE) measureMaxFloor(max, r);
         else measureMaxBlocks(max, r);
         double[] sorted = max.clone();

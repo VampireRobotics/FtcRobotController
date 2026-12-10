@@ -30,6 +30,8 @@ public class  IntakeBiobuzz {
     public static final double FLOWER_UP   = 0.35;
     public static double STOPPER_BLOCAT  = 0.19;
     public static double STOPPER_DESCHIS = 0;
+    public static double Ll_apriltag = 0.82;
+    public static double LL_bile = 0;
 
     private boolean flowerIsDown = false;
 
@@ -38,17 +40,16 @@ public class  IntakeBiobuzz {
     public static final double GEAR_RATIO_Intake = 0.96;
 
     /** PIDF de viteza pentru intake (RUN_USING_ENCODER). Toate 0 = ramane PIDF-ul implicit al SDK. Setat de AutoTuneIntake. */
-    public static PIDFCoefficients intakePID = new PIDFCoefficients(26.5686,2.65686 , 0.0, 13.1203);
+    public static PIDFCoefficients intakePID = new PIDFCoefficients(27.6741, 2.76741, 0.0, 13.6662); // vechi: 26.5686, 2.65686, 0.0, 13.1203
     /** PIDF de viteza pentru transfer (RUN_USING_ENCODER). Toate 0 = ramane PIDF-ul implicit al SDK. Setat de AutoTuneTransfer. */
-    public static PIDFCoefficients transferPID = new PIDFCoefficients(3.74469, 0.752682, 0.0, 13.9727);
+    public static PIDFCoefficients transferPID = new PIDFCoefficients(3.93583, 1.18075, 0.0, 14.6859); // vechi: 3.74469, 0.752682, 0.0, 13.9727
 
     // ===== Detectie "transfer plin" (4 bile ~7.25A) din curentul motorului de transfer =====
-    public static double TRANSFER_FULL_AMPS = 7.25;
+    public static double TRANSFER_FULL_AMPS = 8.5;
     public static long TRANSFER_HOLD_MS = 250;
     public static long TRANSFER_INRUSH_MS = 350;
     public static double TRANSFER_HYST_AMPS = 0.5;
     public static double TRANSFER_EMA_ALPHA = 0.35;
-    public static double TRANSFER_FULL_REVERSE_RPM = 200;
     private final IntakeCurrentDetector transferDetector = new IntakeCurrentDetector();
 
     FtcDashboard dashboard;
@@ -66,6 +67,7 @@ public class  IntakeBiobuzz {
         pinionRight = hardwaremap.get(Servo.class, "pinionRight");
         stopper = hardwaremap.get(Servo.class, "stopper");
         servoFlower = hardwaremap.get(Servo.class, "servoFlower");
+        servoll = hardwaremap.get(Servo.class, "servoll");
 
         motorIntake.setDirection(DcMotorSimple.Direction.REVERSE);
         motorTransfer.setDirection(DcMotorSimple.Direction.REVERSE);
@@ -79,9 +81,9 @@ public class  IntakeBiobuzz {
         applyTransferPIDF();
 
         servoFlower.setPosition(FLOWER_UP);
+        servoll.setPosition(Ll_apriltag);
         flowerIsDown = false;
 
-        // Manuta de blocaj inchisa + pinioane jos la init (aceeasi pozitie ca dupa afterShoot)
         stopper.setPosition(STOPPER_BLOCAT);
         pinionLeft.setPosition(0);
         pinionRight.setPosition(0);
@@ -179,7 +181,7 @@ public class  IntakeBiobuzz {
 
     /**
      * Citeste curentul motorului de transfer si actualizeaza detectorul.
-     * Cand detecteaza 4 bile (~7.25A), da transferul in reverse cu TRANSFER_FULL_REVERSE_RPM.
+     * Detecteaza 4 bile (~8.5A) din curentul transferului (fara reverse).
      *
      * @param transferActive true cat timp transferul merge in directie pozitiva
      * @return true cand s-au detectat 4 bile (ramane true pana la rearmTransferDetector())
@@ -193,9 +195,6 @@ public class  IntakeBiobuzz {
 
         transferDetector.update(motorTransfer.getCurrent(CurrentUnit.AMPS), System.currentTimeMillis(), transferActive);
 
-        if (transferDetector.isFull()) {
-            setTransferRPM(-Math.abs(TRANSFER_FULL_REVERSE_RPM));
-        }
         return transferDetector.isFull();
     }
 

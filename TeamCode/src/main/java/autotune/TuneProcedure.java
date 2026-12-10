@@ -85,8 +85,15 @@ public abstract class TuneProcedure {
             r.message = "CRASHED: " + e.getClass().getSimpleName() + ": " + e.getMessage();
             return r;
         } finally {
-            stopHardware();
-            log.close();
+            try {
+                stopHardware();
+            } catch (RuntimeException e) {
+                // a failing stop must not skip the log close nor kill the remaining procedures
+                telemetry.addLine("!! " + name() + " stopHardware failed: " + e.getMessage());
+                telemetry.update();
+            } finally {
+                log.close();
+            }
         }
     }
 

@@ -42,10 +42,16 @@ public class AutoTuneVerify extends LinearOpMode {
         waitForStart();
         turret.permiteMotor();
 
+        boolean shooterOn = false;
         while (opModeIsActive()) {
-            if (gamepad1.a) { shooter.on(); shooter.setTargetRPM(VERIFY_RPM); }
-            if (gamepad1.x) { shooter.on(); shooter.setTargetRPM(0.6 * VERIFY_RPM); }
-            if (gamepad1.b) shooter.off();
+            // on() resets the integrator, so call it only when switching on (not every loop while held)
+            if (gamepad1.b) {
+                shooter.off();
+                shooterOn = false;
+            } else if (gamepad1.a || gamepad1.x) {
+                if (!shooterOn) { shooter.on(); shooterOn = true; }
+                shooter.setTargetRPM(gamepad1.a ? VERIFY_RPM : 0.6 * VERIFY_RPM);
+            }
             if (gamepad1.dpad_left) turelaodometrieNew.FIXA_REL_DEG = 30;
             if (gamepad1.dpad_right) turelaodometrieNew.FIXA_REL_DEG = -30;
             if (gamepad1.dpad_up) turelaodometrieNew.FIXA_REL_DEG = 0;

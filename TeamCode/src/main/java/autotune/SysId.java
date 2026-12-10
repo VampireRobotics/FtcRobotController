@@ -95,7 +95,9 @@ public final class SysId {
             int piv = col;
             for (int r = col + 1; r < p; r++) if (Math.abs(A[r][col]) > Math.abs(A[piv][col])) piv = r;
             double[] tmp = A[col]; A[col] = A[piv]; A[piv] = tmp;
-            if (Math.abs(A[col][col]) < 1e-12) throw new IllegalArgumentException("leastSquares: singular (not enough excitation)");
+            double scale = 0;
+            for (int d = 0; d < p; d++) scale = Math.max(scale, Math.abs(A[d][d]));
+            if (Math.abs(A[col][col]) < 1e-12 * Math.max(scale, 1e-300)) throw new IllegalArgumentException("leastSquares: singular (not enough excitation)");
             for (int r = 0; r < p; r++) {
                 if (r == col) continue;
                 double f = A[r][col] / A[col][col];

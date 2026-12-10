@@ -96,6 +96,8 @@ public class teleopBioBuzzBlue extends LinearOpMode {
         } catch (Exception e) {
             follower = null;
             localization = null;
+            telemetry.addLine("!! Follower/localization init FAILED: " + e);
+            telemetry.update();
         }
 
         if (localization != null) localization.setTelemetry(telemetry);
@@ -155,7 +157,8 @@ public class teleopBioBuzzBlue extends LinearOpMode {
         }
 
         waitForStart();
-        turela.enableTurelaFixa(); // tine pozitia fixa (0°) tot meciul
+        turela.disableSearchOdometrie();
+        turela.enableTurelaFixa(); // tine 0° (fata robot) pana apesi CROSS
 
         shooter.enableAutoAngle(false);
         shooter.autocircleAngle(false);
@@ -176,13 +179,18 @@ public class teleopBioBuzzBlue extends LinearOpMode {
             // --- CROSS: porneste shooter ---
             if (gamepad1.crossWasPressed()) {
                 useDynamicPower = true;
+                turela.disableTurelaFixa();
+                turela.enableSearchOdometrie(); // turela urmareste cosul
                 shooter.on();
                 shooter.enableAutoAngle(true);
                 shooter.autocircleAngle(false);
             }
 
-            // --- SQUARE: opreste shooter ---
+            // --- SQUARE: opreste shooter + RESET turela (revine la 0°, fata robot) ---
             if (gamepad1.squareWasPressed()) {
+                turela.disableSearchOdometrie();
+                turela.init();
+                turela.enableTurelaFixa(); // dupa reset tine turela la 0° (fara fixa, controlul e oprit)
                 useDynamicPower = false;
                 shooter.enableAutoAngle(false);
                 shooter.autocircleAngle(false);
@@ -199,10 +207,12 @@ public class teleopBioBuzzBlue extends LinearOpMode {
                 }
             }
 
-            // --- DPAD: trim turela stanga/dreapta, up = reset trim ---
+            // --- DPAD: trim turela stanga/dreapta, up = reset trim, down = turela fixa ---
             if (gamepad1.dpadLeftWasPressed())  turela.trimLeft();
             if (gamepad1.dpadRightWasPressed()) turela.trimRight();
             if (gamepad1.dpadUpWasPressed())    turela.resetTrim();
+            // --- DPAD DOWN: turela FIXA la 0° (urgenta) ---
+            if (gamepad1.dpadDownWasPressed())  turela.enableTurelaFixa();
 
             // --- Shooter + turela loop ---
             if (localization != null) updateShooterFromPose();
@@ -236,7 +246,7 @@ public class teleopBioBuzzBlue extends LinearOpMode {
             boolean polenActiv = driveToPolen != null && driveToPolen.isActiv();
             if (polenActiv) driveToPolen.update();
 
-            // --- Detectie amperaj transfer (4 bile ~7.25A = transfer reverse) ---
+            // --- Detectie amperaj transfer (4 bile) ---
             boolean transferFull = intake.updateTransferDetector(intake.targetTransferRPM > 0);
             if (transferFull) rgb.light_purple(); else rgb.light_off();
 
@@ -247,12 +257,13 @@ public class teleopBioBuzzBlue extends LinearOpMode {
                 // outtake / desfundare — are prioritate
                 intake.setIntakeRPM(-4000);
                 intake.setTransferRPM(-4000);
+                intake.rearmTransferDetector(); // bilele au iesit: elibereaza starea "plin"
             } else if (transferFull) {
-                // 4 bile detectate: transfer in reverse (setat de updateTransferDetector), oprim intake
+                // 4 bile detectate: oprim intake
                 intake.stop();
             } else if (gamepad1.right_trigger > 0.1) {
-                intake.setIntakeRPM(2000);
-                intake.setTransferRPM(3245);
+                intake.setIntakeRPM(3500);
+                intake.setTransferRPM(4500);
             } else if (polenActiv && driveToPolen.vreaIntake()) {
                 intake.setIntakeRPM(PolenSearchDrive.INTAKE_RPM);
                 intake.setTransferRPM(TRANSFER_COLLECT_RPM);
@@ -290,7 +301,9 @@ public class teleopBioBuzzBlue extends LinearOpMode {
 
             // --- FALLBACK DE URGENTA: suprascrie TOT ce s-a setat mai sus pe intake/transfer ---
             updateEmergencyTaps();
-            if (emergOuttake) {
+            if (gamepad1.right_bumper) {
+                // shooting has priority: don't let the emergency override slow the burst
+            } else if (emergOuttake) {
                 intake.setIntakeRPM(EMERG_OUTTAKE_RPM);
                 intake.setTransferRPM(EMERG_OUTTRANSF_RPM);
             } else if (emergIntake) {

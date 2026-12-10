@@ -144,20 +144,20 @@ public class turelaodometrieNew {
     /** Feedforward pe viteza de rotatie a robotului (putere per grad/secunda). */
     public static double kFF = 0.0009578;
     /** Putere minima pentru a invinge frecarea cand e in afara zonei moarte. */
-    public static double kS = 0.155164;
+    public static double kS = 0.015164;
     /**
      * kS se reduce liniar spre 0 pana la aceasta eroare (grade).
      * Elimina overshoot-ul cauzat de rasturnarea brusca a kS cand eroarea trece prin 0.
      * Pune 0 ca sa dezactivezi taper-ul (comportament vechi).
      */
-    public static double kS_TAPER_DEG = 8.0;
+    public static double kS_TAPER_DEG = 12.0;
     public static double MAX_POWER = 0.6;
     /** Scaleaza puterea cu 12V/baterie, ca aceleasi castiguri sa mearga la orice tensiune. */
     public static boolean VOLTAGE_COMP = true;
 
     /** Sub eroarea asta (grade) motorul sta; porneste din nou doar peste RESTART_ERROR_DEG. */
-    public static double TOLERANCE_DEG = 1.0;
-    public static double RESTART_ERROR_DEG = 2.0;
+    public static double TOLERANCE_DEG = 1.5;
+    public static double RESTART_ERROR_DEG = 3.0;
 
     /**
      * Raportul turelei din CAD: fulie GT2 30T pe motor -> curea -> GT2 180T pe turela = 6:1.
@@ -180,7 +180,13 @@ public class turelaodometrieNew {
     public static double SALT_SUSPECT_DEG = 120.0;
 
     /** Filtru pe unghiul turelei (0..1, mai mic = mai neted dar mai lent). */
-    public static double ENCODER_FILTER = 0.5;
+    public static double ENCODER_FILTER = 0.25;
+    /** Filtru pe derivata (0..1, mai mic = mai neted). */
+    public static double D_FILTER = 0.3;
+    /** dt minim folosit la derivata (s), ca un loop foarte scurt sa nu dea spike. */
+    public static double D_MIN_DT = 0.005;
+    /** Feedforward activ doar peste aceasta viteza de rotatie a robotului (grade/s); sub ea e zgomot de odometrie. */
+    public static double FF_MIN_RATE_DEG_S = 5.0;
     /** Filtru pe viteza robotului. */
     public static double RATE_FILTER = 0.3;
 
@@ -267,6 +273,11 @@ public class turelaodometrieNew {
     public double nepotrivireDeg = 0.0;
     public int SALTURI_SUSPECTE = 0;
     private double lastTurretError = 0.0;
+    private double derivFilt = 0.0;
+    // diagnostic zgomot tensiune encoder (fereastra 1 s)
+    private long vWinStartMs = 0;
+    private double vWinMin = 99, vWinMax = -99;
+    public double vNoiseV = 0.0;
     private double lastHeadingForRate = Double.NaN;
     private double headingRateDegPerSec = 0.0;
     private long lastNanos = 0;
@@ -404,6 +415,14 @@ public class turelaodometrieNew {
         encoder.update();
         double raw = wrap360(encoder.angle);
 
+        long nowMs = System.currentTimeMillis();
+        vWinMin = Math.min(vWinMin, encoder.voltage);
+        vWinMax = Math.max(vWinMax, encoder.voltage);
+        if (nowMs - vWinStartMs > 1000) {
+            vNoiseV = vWinMax - vWinMin;
+            vWinMin = 99; vWinMax = -99; vWinStartMs = nowMs;
+        }
+
         double absRel = wrap180(raw - encoderZeroDeg);
 
         // prima citire: presupunem turela la cel mult +/- 180/RAPORT_TURELA (30) grade de zero
@@ -504,7 +523,9 @@ public class turelaodometrieNew {
             desiredRelDeg = FIXA_REL_DEG;
         } else if (tracking) {
             desiredRelDeg = errorDeg + manualTrim;
-            ff = -headingRateDegPerSec * kFF;  // robotul se roteste => turela compenseaza
+            if (Math.abs(headingRateDegPerSec) > FF_MIN_RATE_DEG_S) {
+                ff = -headingRateDegPerSec * kFF;  // robotul se roteste => turela compenseaza
+            }
         } else {
             desiredRelDeg = 0.0;               // doar pentru telemetrie
         }
@@ -526,8 +547,9 @@ public class turelaodometrieNew {
         if (absErr <= TOLERANCE_DEG) holding = true;
         else if (absErr > RESTART_ERROR_DEG) holding = false;
 
-        double deriv = (turretErrorDeg - lastTurretError) / dt;
+        double deriv = (turretErrorDeg - lastTurretError) / Math.max(dt, D_MIN_DT);
         lastTurretError = turretErrorDeg;
+        derivFilt += D_FILTER * (deriv - derivFilt);
 
         double ksScale = (kS_TAPER_DEG > 0)
                 ? Math.min(1.0, Math.abs(turretErrorDeg) / kS_TAPER_DEG)
@@ -535,7 +557,7 @@ public class turelaodometrieNew {
         double p = 0.0;
         if (controlActiv) {
             if (!holding) {
-                p = kP * turretErrorDeg + kD * deriv + ff + kS * Math.signum(turretErrorDeg) * ksScale;
+                p = kP * turretErrorDeg + kD * derivFilt + ff + kS * Math.signum(turretErrorDeg) * ksScale;
             } else if (tracking) {
                 p = ff; // mentine feedforward-ul cat timp robotul se roteste
             }
@@ -567,6 +589,7 @@ public class turelaodometrieNew {
         telData("Error field (deg)", "%.2f", errorDeg);
         telData("Encoder total (deg)", "%.1f", encTotalDeg);
         telData("Salturi suspecte encoder", SALTURI_SUSPECTE);
+        telData("Encoder V acum / zgomot 1s (V)", "%.4f / %.4f", encoder.voltage, vNoiseV);
         telData("Nepotrivire encodere (deg arbore)", "%.1f", nepotrivireDeg);
         telData("Turela desired rel", "%.2f", desiredRelDeg);
         telData("Turela slewed target", "%.2f", slewedDesiredDeg);

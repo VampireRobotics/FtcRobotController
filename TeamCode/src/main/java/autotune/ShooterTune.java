@@ -152,6 +152,7 @@ public class ShooterTune extends TuneProcedure {
         // ---------------------------------------------------------- 4. verify + refine
         status("3/4 closed-loop verification + refinement");
         double reachable = 0.9 * ((voltage() / SysId.NOMINAL_VOLTAGE) - kS) / kVrpm;
+        require(reachable > 500, String.format("Shooter top speed too low (%.0f rpm reachable): check battery / kS fit", reachable));
         final double top = Math.min(ShooterPSV.maxRPM, reachable);
         r.info.put("testTopRpm", top);
 
