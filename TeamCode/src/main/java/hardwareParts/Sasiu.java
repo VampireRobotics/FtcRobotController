@@ -12,6 +12,11 @@ import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.robotcore.external.Telemetry;
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.AxesOrder;
+import org.firstinspires.ftc.robotcore.external.navigation.AxesReference;
+import org.firstinspires.ftc.robotcore.external.navigation.Orientation;
+import org.firstinspires.ftc.robotcore.external.navigation.Quaternion;
+import org.firstinspires.ftc.robotcore.external.matrices.OpenGLMatrix;
 
 import autotune.GainStore;
 
@@ -106,12 +111,30 @@ public class Sasiu {
     }
 
     // ===== IMU =====
+    /**
+     * Hub-ul e montat inclinat (pitch) pe axa stanga-dreapta. Pornim de la orientarea
+     * IMU_LOGO / IMU_USB (logo spre fata, USB sus) si o rotim cu IMU_PITCH_DEG in jurul axei X
+     * (dreapta) a robotului. +45 = logo spre fata si in sus, USB sus si spre spate.
+     * Daca yaw-ul iese cu semn gresit sau nu e +90 la o rotatie de 90 grade spre stanga, schimba semnul.
+     */
+    public static boolean IMU_TILTED = true;
+    public static double IMU_PITCH_DEG = 45.0;
+
+    private static RevHubOrientationOnRobot buildHubOrientation() {
+        if (!IMU_TILTED) return new RevHubOrientationOnRobot(IMU_LOGO, IMU_USB);
+
+        OpenGLMatrix base = RevHubOrientationOnRobot.xyzOrientation(90, 180, 0).getRotationMatrix();
+        OpenGLMatrix tilt = new Orientation(AxesReference.EXTRINSIC, AxesOrder.XYZ,
+                AngleUnit.DEGREES, (float) IMU_PITCH_DEG, 0f, 0f, 0L).getRotationMatrix();
+        return new RevHubOrientationOnRobot(Quaternion.fromMatrix(tilt.multiplied(base), 0L));
+    }
+
     /** Porneste IMU-ul din Control Hub (numele "imu" din configuratie). Returneaza false daca lipseste. */
     public boolean initImu() {
         if (imu != null) return true;
         try {
             IMU candidate = hardwaremap.get(IMU.class, "imu");
-            candidate.initialize(new IMU.Parameters(new RevHubOrientationOnRobot(IMU_LOGO, IMU_USB)));
+            candidate.initialize(new IMU.Parameters(buildHubOrientation()));
             candidate.resetYaw();
             imu = candidate;
             return true;

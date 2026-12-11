@@ -28,14 +28,15 @@ public class CalculateTargetRPM {
      * Tabel distanta (inch) -> RPM. Distantele acopera ce se poate pe teren (cel mult ~105 in).
      * RPM-urile initiale sunt cele din calcul cu parametrii de mai sus, NU masurate.
      */
-    // Distante 3D (flywheel -> mijlocul deschiderii). Convertite din vechile distante orizontale
-    // 24,36,43.9,44,54,64,76,88,100,108 cu dh = 50.5 in. De recalibrat cu RPM_MANUAL.
+    // Distantele sunt in sistemul ales de DIST_3D (false = orizontal, pe podea; true = 3D flywheel ->
+    // mijlocul deschiderii). Ultima valoare e si limita "departe" pentru unghiul din ShooterPSV.
+    // De recalibrat cu RPM_MANUAL.
     public static double[] distIn = {
-            55.9, 62.0, 66.9, 67.0, 73.9, 81.5, 91.3, 101.5, 112.0, 119.2
+            24, 36, 48, 60, 72, 84, 96, 108, 120
     };
 
-    public static double[] rpm = {3300, 3300, 3400, 3500, 3800, 4000, 4200, 4400, 4600, 4600
-    };
+    public static double[] rpm = {3300, 3545, 3680, 3700, 3900, 3950, 4000, 4200
+    };//3300, 3400, 3500, 3600, 3700, 3800, 3900, 4000, 4200
 
     private static final double G_IN_S2 = 386.09;
 
@@ -50,7 +51,7 @@ public class CalculateTargetRPM {
 
     // ===== distanta curenta (inch) =====
     /** true: distanta din tabel e masurata de la flywheel (3D) la mijlocul deschiderii. */
-    public static boolean DIST_3D = true;
+    public static boolean DIST_3D = false;
     public double distanceRPM = 0.0;          // folosita pentru tabelul RPM
     private double distantaOrizontala = 0.0;  // pe podea
 
@@ -124,7 +125,29 @@ public class CalculateTargetRPM {
     // ===== sistemul nou de coordonate (vezi util.FieldCoords) =====
     public static boolean ALIANTA_ALBASTRA = true;
 
-    /** +1 = cosul de la Y pozitiv, -1 = cosul de la Y negativ, 0 = inca neales. */
+    // ===== offset punct de iesire fata de centrul robotului (originea odometriei), inch =====
+    /** inainte (+) / inapoi (-) fata de centrul robotului. Axa turelei = punctul de iesire. */
+    public static double SHOOTER_FWD = 2.0;
+    /** stanga (+) / dreapta (-). */
+    public static double SHOOTER_LEFT = 0.0;
+
+    /** Pozitia X pe teren a punctului de iesire, din pozitia centrului robotului si heading (grade). */
+    public static double shooterX(double x, double y, double headingDeg) {
+        double h = Math.toRadians(headingDeg);
+        return x + SHOOTER_FWD * Math.cos(h) - SHOOTER_LEFT * Math.sin(h);
+    }
+
+    public static double shooterY(double x, double y, double headingDeg) {
+        double h = Math.toRadians(headingDeg);
+        return y + SHOOTER_FWD * Math.sin(h) + SHOOTER_LEFT * Math.cos(h);
+    }
+    /**
+     * true: robotul pe partea Y negativa (spre public) trage in cosul de la Y pozitiv si invers.
+     * false: trage in cosul de pe aceeasi parte cu el.
+     */
+    public static boolean COS_OPUS = false;
+
+    /** +1 = robotul e pe partea Y pozitiva, -1 = pe partea Y negativa, 0 = inca neales. */
     private int parteCos = 0;
 
     /**
@@ -132,7 +155,11 @@ public class CalculateTargetRPM {
      * partea pe care e robotul si recalculeaza distanta si RPM-ul. La (x, y) si (x, -y)
      * rezultatul e acelasi. Cheama asta in loop.
      */
-    public void updateFromPose(double x, double y, double headingDeg) {
+    public void updateFromPose(double xRobot, double yRobot, double headingDeg) {
+        // pozitia punctului de iesire (axa turelei = flywheel), nu centrul robotului
+        double x = shooterX(xRobot, yRobot, headingDeg);
+        double y = shooterY(xRobot, yRobot, headingDeg);
+
         if (parteCos == 0) {
             parteCos = (y >= 0) ? 1 : -1;
         } else if (y > FieldCoords.HISTEREZA_Y) {
@@ -143,12 +170,18 @@ public class CalculateTargetRPM {
 
         double tx = ALIANTA_ALBASTRA ? FieldCoords.HIVE_X_BLUE : FieldCoords.HIVE_X_RED;
 
+        // cosul tinta: pe partea opusa robotului (COS_OPUS) sau pe aceeasi parte
+        int semnTinta = COS_OPUS ? -parteCos : parteCos;
+
         // deschiderea e orientata spre exterior: se poate intra doar de dincolo de ea
-        inFataCosului = y * parteCos > FieldCoords.CELL_Y;
+        inFataCosului = y * semnTinta > FieldCoords.CELL_Y;
 
         updateFromTurela(x, y, headingDeg);
-        updateTarget(tx, parteCos * FieldCoords.CELL_Y);
+        updateTarget(tx, semnTinta * FieldCoords.CELL_Y);
     }
+
+    /** +1 / -1 = cosul ales dupa semnul lui Y, 0 = inca neales. */
+    public int getParteCos() { return parteCos; }
 
     public double getTargetX() { return txTP; }
     public double getTargetY() { return tyTP; }

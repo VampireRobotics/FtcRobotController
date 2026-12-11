@@ -62,6 +62,17 @@ public class FieldCoords {
             {94.0, -72.0},   // perete public, partea albastra
     };
 
+    // ===== Limite teren =====
+    /** Cat de mult din pozitie e ramasa in teren (robotul nu iese fizic, deci orice in afara = eroare de odometrie). */
+    public static double clampX(double x) {
+        return Math.max(0.0, Math.min(FIELD_SIZE_IN, x));
+    }
+
+    public static double clampY(double y) {
+        double m = FIELD_SIZE_IN / 2.0;
+        return Math.max(-m, Math.min(m, y));
+    }
+
     // ===== Conversii =====
     public static double xDinStangaJos(double xStangaJos) {
         return xStangaJos - ZERO_X_STANGA_JOS;

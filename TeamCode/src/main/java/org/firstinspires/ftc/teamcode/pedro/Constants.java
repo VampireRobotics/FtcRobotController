@@ -16,7 +16,12 @@ import com.qualcomm.robotcore.hardware.HardwareMap;
 
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 
+import java.util.OptionalDouble;
+
 public class Constants {
+
+    /** ticks/mm ale pod-urilor Pinpoint (goBILDA 4-bar standard = 19.894; calibrat = 23.5). */
+    public static final double TICKS_PER_MM = 23.5;
 
     // ===== DRIVETRAIN =====
     // Nume motoare si directii din Sasiu.java
@@ -39,9 +44,13 @@ public class Constants {
     public static PinpointConfig localizerConfig = new PinpointConfig(c -> {
         c.name.set("pinpoint");
         c.podType.set(GoBildaPinpointDriver.GoBildaOdometryPods.goBILDA_4_BAR_POD);
+        // Scala calibrata din teste (72 in reali => ~85 raportati, x1.18): 19.894 * 1.18 = 23.5.
+        // Daca scoti linia asta, se foloseste podType (19.894 ticks/mm).
+        c.ticksPerUnit.set(OptionalDouble.of(TICKS_PER_MM));
+        c.encoderResolutionUnit.set(DistanceUnit.MM);
         c.xPodOffset.set(6.472);
         c.yPodOffset.set(3.307);
-        c.xPodDirection.set(GoBildaPinpointDriver.EncoderDirection.REVERSED);
+        c.xPodDirection.set(GoBildaPinpointDriver.EncoderDirection.FORWARD);
         c.yPodDirection.set(GoBildaPinpointDriver.EncoderDirection.REVERSED);
         c.globalDistanceUnit.set(DistanceUnit.INCH);
         c.offsetUnits.set(DistanceUnit.INCH);

@@ -94,7 +94,7 @@ public class teleopBioBuzzBlue extends LinearOpMode {
 
         try {
             follower = Constants.create(hardwareMap);
-            follower.setPose(FieldCoords.dinStangaJos(130, 26, 0));
+            follower.setPose(FieldCoords.dinStangaJos(104, 60, Math.toRadians(180))); // la fel ca resetul de pe CIRCLE
             localization = new PedroLocalization(follower);
         } catch (Exception e) {
             follower = null;
@@ -112,11 +112,11 @@ public class teleopBioBuzzBlue extends LinearOpMode {
             @Override public double getHeadingRad() { return localization.getHeadingRad(); }
             @Override public double getX() {
                 Pose p = (localization != null) ? localization.getPose() : null;
-                return p != null ? p.x() : 0.0;
+                return p != null ? FieldCoords.clampX(p.x()) : 0.0;
             }
             @Override public double getY() {
                 Pose p = (localization != null) ? localization.getPose() : null;
-                return p != null ? p.y() : 0.0;
+                return p != null ? FieldCoords.clampY(p.y()) : 0.0;
             }
         });
 
@@ -181,6 +181,7 @@ public class teleopBioBuzzBlue extends LinearOpMode {
 
             // --- CROSS: porneste shooter ---
             if (gamepad1.crossWasPressed()) {
+                shooter.registerShotInBurst();
                 useDynamicPower = true;
                 turela.disableTurelaFixa();
                 turela.enableSearchOdometrie(); // turela urmareste cosul
@@ -287,7 +288,6 @@ public class teleopBioBuzzBlue extends LinearOpMode {
                 if ((now - burstStartMs) >= FIRST_SHOT_DELAY_MS
                         && (now - lastShotMs) >= SHOT_PERIOD_MS
                         && shooter.ready()) {
-                    shooter.registerShotInBurst();
                     lastShotMs = now;
                 }
             }
@@ -329,8 +329,13 @@ public class teleopBioBuzzBlue extends LinearOpMode {
             telemetry.addData("Shooter ON / dynPower", shooter.on + " / " + useDynamicPower);
             telemetry.addData("ANGLE_ADJUST", ANGLE_ADJUST);
             telemetry.addData("TargetRPM (raw / filt)", "%.0f / %.0f", calcRPM.getRPMRaw(), calcRPM.getRPM());
+            telemetry.addData("PSV TARGET / roata RPM / raw", "%.0f / %.0f / %.0f", shooter.TARGET, shooter.wheelVelocityRPM, shooter.rawVelocityRPM);
+            telemetry.addData("PSV POWER / baterie V", "%.2f / %.1f", shooter.POWER, shooter.batteryVoltage);
             telemetry.addData("Dist 3D flywheel (in)", "%.2f", calcRPM.getDistance());
             telemetry.addData("Dist orizontala (in)", "%.2f", calcRPM.getDistanceOrizontala());
+            telemetry.addData("DEBUG punct iesire X / Y", "%.2f / %.2f", calcRPM.getX(), calcRPM.getY());
+            telemetry.addData("DEBUG tinta X / Y / parteCos", "%.2f / %.2f / %d",
+                    calcRPM.getTargetX(), calcRPM.getTargetY(), calcRPM.getParteCos());
             telemetry.addData("In fata cosului / dist OK", calcRPM.isInFataCosului() + " / " + calcRPM.isDistantaPosibila());
             if (emergIntake || emergOuttake) {
                 telemetry.addLine("!!! OVERRIDE URGENTA: " + (emergOuttake ? "OUTTAKE" : "INTAKE") + " !!!");
@@ -343,7 +348,9 @@ public class teleopBioBuzzBlue extends LinearOpMode {
             telemetry.addData("Turela home calibrat (TRIANGLE)", !Double.isNaN(hardwareParts.turelaodometrieNew.ENCODER_HOME_DEG));
             if (localization != null && localization.getPose() != null) {
                 Pose p = localization.getPose();
-                telemetry.addData("Pozitie X / Y", "%.1f / %.1f", p.x(), p.y());
+                telemetry.addData("Pozitie custom X / Y", "%.1f / %.1f", p.x(), p.y());
+                Pose pv = FieldCoords.inStangaJos(p);
+                telemetry.addData("Pozitie visualizer X / Y", "%.1f / %.1f", pv.x(), pv.y());
                 telemetry.addData("Heading (deg)", "%.1f", Math.toDegrees(p.heading()));
             } else {
                 telemetry.addLine("LOCALIZARE LIPSA");
@@ -400,7 +407,7 @@ public class teleopBioBuzzBlue extends LinearOpMode {
         if (localization == null) return;
         Pose p = localization.getPose();
         if (p == null) return;
-        shooter.updateFromPose(p.x(), p.y(), localization.getHeadingDeg(), useDynamicPower);
+        shooter.updateFromPose(FieldCoords.clampX(p.x()), FieldCoords.clampY(p.y()), localization.getHeadingDeg(), useDynamicPower);
         turela.setTarget(calcRPM.getTargetX(), calcRPM.getTargetY());
     }
 }

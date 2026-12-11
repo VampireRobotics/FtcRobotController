@@ -37,8 +37,8 @@ public class ShooterPSV {
 
     // ===== PSV Constants (tunable via Dashboard) =====
     public static double kS = 0;  // offset static (putere minima la pornire)
-    public static double kV = 1.22009;   // feedforward: kS + kV*(RPM/MAX_RPM) = putere motor
-    public static double kP = 3.66028;   // proportional: corecteaza eroarea reziduala
+    public static double kV = 1.27032;   // feedforward: kS + kV*(RPM/MAX_RPM) = putere motor 1.22009
+    public static double kP = 5.23395;   // proportional: corecteaza eroarea reziduala 3.66028
     public static double kI = 0;   // integral (0 = oprit); setat de AutoTuneShooter doar daca e nevoie
     public static double I_MAX = 0.15; // limita contributiei integrale (putere)
     /** Scaleaza comanda cu 12V/baterie, ca aceleasi castiguri sa mearga la orice tensiune. */
@@ -48,17 +48,23 @@ public class ShooterPSV {
     public static double MIN_CMD = 0.05;
 
     // ===== Constants =====
-    public static double VEL_ALPHA = 0.297762; // filtru EMA pe RPM (setat de AutoTuneShooter)
+    public static double VEL_ALPHA = 0.287209; // filtru EMA pe RPM (setat de AutoTuneShooter) 0.297762
     public static final double COAST_POWER = 0.8;
     public static double maxRPM = 4969; // MAX RPM TARGET
     public static double ANGLE_ADJUST = 0.05;
     public static double angleAdjustCircle = 0.030;
 
     // ===== Unghi per zona distanta (tunable din Dashboard) =====
-    public static double ANGLE_NEAR     = 0.85;   // distanta < 44in
-    public static double ANGLE_MID      = 0.82;  // distanta 44–108in, in banda
-    public static double ANGLE_MID_MAX  = 0.80;   // limita superioara la ajustare in 44–108in
-    public static double ANGLE_FAR      = 0.75;  // distanta > 108in
+    /** false = unghiul depinde DOAR de distanta (fara ajustare/drop cand scade RPM-ul). */
+    public static boolean RPM_ANGLE_COMPENSATION = true;
+    /** false = unghiul NU mai scade (SERVO_STEP) dupa a doua minge din rafala. */
+    public static boolean BURST_ANGLE_DROP = true;
+    public static double ANGLE_NEAR_MAX_DIST = 36.0; // sub asta (inclusiv sub 24) -> ANGLE_NEAR
+    public static double ANGLE_FAR_MIN_DIST  = 72.0; // de la asta in sus -> ANGLE_FAR
+    public static double ANGLE_NEAR     = 0.6;   // distanta < ANGLE_NEAR_MAX_DIST
+    public static double ANGLE_MID      = 0.62615;  // distanta ANGLE_NEAR_MAX_DIST..ANGLE_FAR_MIN_DIST, in banda
+    public static double ANGLE_MID_MAX  = 0.85;   // limita superioara la ajustare in banda
+    public static double ANGLE_FAR      = 0.8245;  // distanta >= ANGLE_FAR_MIN_DIST
 
     private final double thresholdRPM = 100; // RPM THRESHOLD
 
@@ -210,7 +216,7 @@ public class ShooterPSV {
 
         shotCount++;
 
-        if (!droppedThisBurst && shotCount >= 2) {
+        if (BURST_ANGLE_DROP && !droppedThisBurst && shotCount >= 2) {
             setUnghi(burstHomeAngle + SERVO_STEP);
             droppedThisBurst = true;
         }
@@ -321,12 +327,14 @@ public class ShooterPSV {
 
         // ===== Auto-angle logic =====
         if (autoEnabled) {
-            if (distance < 44) {
+            double distNear = ANGLE_NEAR_MAX_DIST;
+            double distFar = ANGLE_FAR_MIN_DIST;
+            if (distance < distNear) {
                 targetAngle = ANGLE_NEAR;
-            } else if (distance >= 44 && distance < 108) {
+            } else if (distance < distFar) {
                 double errAngle = TARGET - wheelVelocityRPM;
 
-                if (Math.abs(errAngle) < thresholdRPM) {
+                if (!RPM_ANGLE_COMPENSATION || Math.abs(errAngle) < thresholdRPM) {
                     targetAngle = ANGLE_MID;
                 } else {
                     targetAngle = clamp(
@@ -357,7 +365,7 @@ public class ShooterPSV {
         baseAngle = targetAngle;
 
         // Apply drop override
-        if (System.currentTimeMillis() < dropUntilMs) {
+        if (RPM_ANGLE_COMPENSATION && System.currentTimeMillis() < dropUntilMs) {
             double signed = (DROP_SIGN >= 0) ? DROP_AMOUNT : -DROP_AMOUNT;
             targetAngle = clamp(baseAngle + signed, SERVO_MIN, SERVO_MAX);
         } else {

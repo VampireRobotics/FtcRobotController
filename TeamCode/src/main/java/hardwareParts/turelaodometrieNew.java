@@ -121,15 +121,15 @@ public class turelaodometrieNew {
     /** +1 / -1: sensul in care creste unghiul encoderului fata de sensul pozitiv al turelei (trigonometric). */
     public static double ENCODER_DIR = -1.0;
     /** Daca motorul fuge de tinta in loc sa mearga spre ea, pune -1. */
-    public static double MOTOR_DIR = 1.0;
+    public static double MOTOR_DIR = -1.0;
 
     /**
      * Limitele mecanice (grade fata de robot) ca sa nu se rasuceasca cablurile.
      * Cursa totala: 360 grade, adica 180 de fiecare parte fata de pozitia drept in fata.
      * LIMIT_BUFFER_DEG: motorul se opreste cu atata grade inainte de limita fizica (pentru inerție).
      */
-    public static double MIN_REL_DEG = -180.0;
-    public static double MAX_REL_DEG = 180.0;
+    public static double MIN_REL_DEG = -160.0;
+    public static double MAX_REL_DEG = 160.0;
     public static double LIMIT_BUFFER_DEG = 3.0;
 
     /**
@@ -538,12 +538,16 @@ public class turelaodometrieNew {
         if (dt > 0.2) dt = 0.2;
 
         // ===== Citeste mereu pose-ul robotului =====
-        currentx = readX();
-        currenty = readY();
+        double robotX = readX();
+        double robotY = readY();
 
         headingRawDeg = readHeadingDegRaw();
         headingCopyDeg = headingRawDeg + startangle;
         headingWrappedDeg = wrap360(headingCopyDeg);
+
+        // pozitia axei turelei / punctului de iesire (offset fata de centrul robotului)
+        currentx = CalculateTargetRPM.shooterX(robotX, robotY, headingWrappedDeg);
+        currenty = CalculateTargetRPM.shooterY(robotX, robotY, headingWrappedDeg);
 
         // viteza de rotatie a robotului (filtrata) pentru feedforward
         if (!Double.isNaN(lastHeadingForRate)) {

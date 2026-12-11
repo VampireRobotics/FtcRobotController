@@ -83,6 +83,7 @@ public class ShooterTune extends TuneProcedure {
         status("1/4 quasi-static power steps");
         coastDown(6);
         List<Double> xs = new ArrayList<>(), ys = new ArrayList<>();
+        double seenMin = Double.POSITIVE_INFINITY, seenMax = Double.NEGATIVE_INFINITY;
         for (double uNorm : QS_POWERS) {
             double tStart = now();
             List<Double> tw = new ArrayList<>(), rw = new ArrayList<>(), uw = new ArrayList<>();
@@ -92,6 +93,7 @@ public class ShooterTune extends TuneProcedure {
                 double cmd = Math.min(1.0, uNorm * SysId.NOMINAL_VOLTAGE / v);
                 motor.setPower(cmd);
                 double w = rpm(), t = now() - tStart;
+                seenMin = Math.min(seenMin, w); seenMax = Math.max(seenMax, w);
                 tw.add(t); rw.add(w); uw.add(cmd * v / SysId.NOMINAL_VOLTAGE);
                 log.put("rpm", w).put("uEff", cmd * v / 12).put("volt", v).send("quasistatic");
                 if (t > 3.0) break;
@@ -109,7 +111,10 @@ public class ShooterTune extends TuneProcedure {
             if (wAvg > 100) { xs.add(wAvg); ys.add(uAvg); }
         }
         motor.setPower(0);
-        require(xs.size() >= 4, "flywheel barely moved - check motorShooter wiring/encoder cable");
+        require(xs.size() >= 4, String.format(
+                "flywheel barely moved (measured rpm min %.0f / max %.0f, good steps %d/%d) - "
+                        + "negative = encoder sign inverted, ~0 = encoder cable/port or ticks/rev",
+                seenMin, seenMax, xs.size(), QS_POWERS.length));
         double[] fit = SysId.linearFit(SysId.toArray(xs), SysId.toArray(ys));
         double kS = fit[0], kVrpm = fit[1], r2 = fit[2];
         require(kVrpm > 0, "speed does not increase with power - encoder cable or direction wrong");
