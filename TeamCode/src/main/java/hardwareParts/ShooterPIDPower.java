@@ -101,7 +101,7 @@ public class ShooterPIDPower {
     public boolean dbg_hasTag = false;
     public boolean dbg_sweep = false;
 
-    // distance (from calcPower)
+    // distance (from calcRpm)
     public double distance = 0.0;
 
     // ============================================================

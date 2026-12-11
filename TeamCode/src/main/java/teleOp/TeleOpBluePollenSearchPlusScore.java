@@ -283,7 +283,7 @@ public class TeleOpBluePollenSearchPlusScore extends LinearOpMode {
                 turela.enableTurelaFixa();
             }
 
-            // ===== TURELA FIRST (updates calcPower) =====
+            // ===== TURELA FIRST (updates calcRpm) =====
             if (useLimelightTurret) turelaLL.loop();
             else turela.loop();
 

@@ -620,13 +620,13 @@ public class AutoLowStartBlue15 extends OpMode {
 
         intake = new IntakeBiobuzz(hardwareMap, telemetry);
 
-        // ✅ calcPower + shooter that uses it (like high)
+        // ✅ calcRpm + shooter that uses it (like high)
         calcPower = new CalculateTargetPower();
         shooter = new ShooterPIDPower(hardwareMap, telemetry, calcPower);
 
         sasiu = new Sasiu(hardwareMap, telemetry);
 
-        // ✅ NEW turret + calcPower link + pose provider
+        // ✅ NEW turret + calcRpm link + pose provider
         turela = new turelaodometrieNew(hardwareMap);
         turela.setCalculateTargetPower(calcPower);
 
@@ -685,7 +685,7 @@ public class AutoLowStartBlue15 extends OpMode {
         follower.update();
         if (localization != null) localization.update();
 
-        // ✅ turret updates calcPower
+        // ✅ turret updates calcRpm
         turela.loop();
 
         applyFixedPower();
@@ -707,7 +707,7 @@ public class AutoLowStartBlue15 extends OpMode {
         telemetry.addData("heading(deg)", "%.2f", Math.toDegrees(p.heading()));
 
         telemetry.addData("calcDist", "%.2f", calcPower.getDistance());
-        telemetry.addData("calcPower(filt)", "%.3f", calcPower.getPower());
+        telemetry.addData("calcRpm(filt)", "%.3f", calcPower.getPower());
 
         telemetry.addData("path time", "%.2f", pathTimer.seconds());
         telemetry.update();
