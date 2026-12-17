@@ -1,6 +1,7 @@
 package autotune;
 
 import com.qualcomm.hardware.gobilda.GoBildaPinpointDriver;
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 
@@ -18,6 +19,7 @@ import hardwareParts.turelaodometrieNew;
  * 3. Forward/backward legs      -> DRIVE_BALANCE (left/right scale so the robot drives straight)
  * 4. Pole placement + heading steps through the real heading-lock code -> HEADING_KP, HEADING_KD
  */
+//@Disabled
 public class DriveTune extends TuneProcedure {
 
     public static double SPIN_POWER = 0.4;

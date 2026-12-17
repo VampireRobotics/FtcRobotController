@@ -25,13 +25,31 @@ public class  IntakeBiobuzz {
     public Servo pinionRight;
     public Servo stopper;
     public Servo servoll;
+    /** true = Limelight inclinat spre AprilTag-urile HIVE-ului (Ll_apriltag), false = spre bile (LL_bile). */
+    private boolean llPeTaguri = true;
+
+    /** Muta servo-ul Limelight-ului intre cele doua pozitii: AprilTag <-> bile. */
+    public void toggleLimelightServo() {
+        llPeTaguri = !llPeTaguri;
+        servoll.setPosition(llPeTaguri ? Ll_apriltag : LL_bile);
+    }
+
+    /** true = pozitia AprilTag (Ll_apriltag), false = pozitia bile (LL_bile). */
+    public void setLimelightServo(boolean peTaguri) {
+        llPeTaguri = peTaguri;
+        servoll.setPosition(llPeTaguri ? Ll_apriltag : LL_bile);
+    }
+
+    public boolean isLimelightPeTaguri() { return llPeTaguri; }
     public Servo servoFlower;
+    /** false = servoul de floare NU primeste nicio comanda (nici in init, nici in teleop). Pune true doar cand ansamblul e montat corect. */
+    public static boolean FLOWER_ENABLED = false;
     public static final double FLOWER_DOWN = 0.0;
     public static final double FLOWER_UP   = 0.35;
     public static double STOPPER_BLOCAT  = 0.175;
     public static double STOPPER_DESCHIS = 0;
     public static double Ll_apriltag = 0.82;
-    public static double LL_bile = 0;
+    public static double LL_bile = 0.15;
 
     private boolean flowerIsDown = false;
 
@@ -69,7 +87,7 @@ public class  IntakeBiobuzz {
         servoFlower = hardwaremap.get(Servo.class, "servoFlower");
         servoll = hardwaremap.get(Servo.class, "servoll");
 
-        motorIntake.setDirection(DcMotorSimple.Direction.REVERSE);
+        motorIntake.setDirection(DcMotorSimple.Direction.FORWARD);
         motorTransfer.setDirection(DcMotorSimple.Direction.REVERSE);
 
         motorIntake.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
@@ -80,8 +98,9 @@ public class  IntakeBiobuzz {
         GainStore.applyTransfer();
         applyTransferPIDF();
 
-        servoFlower.setPosition(FLOWER_UP);
+        if (FLOWER_ENABLED) servoFlower.setPosition(FLOWER_UP);
         servoll.setPosition(Ll_apriltag);
+        llPeTaguri = true;
         flowerIsDown = false;
 
         stopper.setPosition(STOPPER_BLOCAT);
@@ -92,11 +111,13 @@ public class  IntakeBiobuzz {
     }
 
     public void flowerDown() {
+        if (!FLOWER_ENABLED) return;
         servoFlower.setPosition(FLOWER_DOWN);
         flowerIsDown = true;
     }
 
     public void flowerUp() {
+        if (!FLOWER_ENABLED) return;
         servoFlower.setPosition(FLOWER_UP);
         flowerIsDown = false;
     }
@@ -164,8 +185,8 @@ public class  IntakeBiobuzz {
     }
 
     public void shoot() {
-        setTransferRPM(4000);//6000
-        setIntakeRPM(4000);//6000
+        setTransferRPM(2200);//6000
+        setIntakeRPM(2200);//6000
         stopper.setPosition(STOPPER_DESCHIS);
         pinionLeft.setPosition(0.35);
         pinionRight.setPosition(0.35);

@@ -61,9 +61,9 @@ public class ShooterPSV {
     public static boolean BURST_ANGLE_DROP = true;
     public static double ANGLE_NEAR_MAX_DIST = 36.0; // sub asta (inclusiv sub 24) -> ANGLE_NEAR
     public static double ANGLE_FAR_MIN_DIST  = 72.0; // de la asta in sus -> ANGLE_FAR
-    public static double ANGLE_NEAR     = 0.6;   // distanta < ANGLE_NEAR_MAX_DIST
-    public static double ANGLE_MID      = 0.62615;  // distanta ANGLE_NEAR_MAX_DIST..ANGLE_FAR_MIN_DIST, in banda
-    public static double ANGLE_MID_MAX  = 0.85;   // limita superioara la ajustare in banda
+    public static double ANGLE_NEAR     = 0.78;   // distanta < ANGLE_NEAR_MAX_DIST
+    public static double ANGLE_MID      = 0.768;  // distanta ANGLE_NEAR_MAX_DIST..ANGLE_FAR_MIN_DIST, in banda
+    public static double ANGLE_MID_MAX  = 0.84;   // limita superioara la ajustare in banda
     public static double ANGLE_FAR      = 0.8245;  // distanta >= ANGLE_FAR_MIN_DIST
 
     private final double thresholdRPM = 100; // RPM THRESHOLD

@@ -3,43 +3,55 @@ package teleOp;
 import static hardwareParts.ShooterPSV.ANGLE_ADJUST;
 
 import com.acmerobotics.dashboard.config.Config;
+import com.bylazar.configurables.annotations.Configurable;
+import com.bylazar.telemetry.JoinedTelemetry;
+import com.bylazar.telemetry.PanelsTelemetry;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
-import com.qualcomm.hardware.limelightvision.Limelight3A;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
 import hardwareParts.CalculateTargetRPM;
+import hardwareParts.HiveVision;
 import hardwareParts.IntakeBiobuzz;
 import hardwareParts.PolenDetector;
 import hardwareParts.PolenSource;
 import hardwareParts.Sasiu;
 import hardwareParts.ShooterPSVBlue;
 import hardwareParts.limelightBB;
-import hardwareParts.turelaodometrieNew;
+import hardwareParts.TurelaBioBuzz;
 import localization.PedroLocalization;
 import senzori.Rgb_indicator;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 import util.FieldCoords;
 
 @Config
-@TeleOp(name = "teleopBioBuzzBlue")
+@Configurable
+@TeleOp(name = "teleopBioBuzzBlue ")
 public class teleopBioBuzzBlue extends LinearOpMode {
 
     public Sasiu sasiu;
     public IntakeBiobuzz intake;
     public ShooterPSVBlue shooter;
     public Rgb_indicator rgb;
-    public turelaodometrieNew turela;
+    public TurelaBioBuzz turela;
     public CalculateTargetRPM calcRPM;
 
-    private Limelight3A limelightPose;
-    private boolean limelightPoseStarted = false;
+    /** Limelight pe pipeline-ul de tag-uri BLUE: singurul care comanda Limelight-ul (si pentru PolenSearchDrive). */
+    private limelightBB llTag;
+    /** Tinta turelei din AprilTag-urile HIVE-ului albastru (38-45), independenta de odometrie. */
+    private HiveVision hiveVision;
 
     private Follower follower;
     private PedroLocalization localization;
 
     private boolean useDynamicPower = false;
+
+    // ===== Test integrator turela (TRIANGLE porneste / opreste kI) =====
+    public static double TEST_TURELA_KI    = 0.2;
+    public static double TEST_TURELA_I_MAX = 0.2;
+    private boolean turelaKiTest = false;
+    private double turelaKiOriginal, turelaIMaxOriginal;
 
     public static double INTAKE_COLLECT_RPM  = 4000;
     public static double TRANSFER_COLLECT_RPM = 3025;
@@ -52,8 +64,8 @@ public class teleopBioBuzzBlue extends LinearOpMode {
     // ===== Fallback de urgenta: apasa trigger-ul de N ori repede, tine-l apasat la ultima =====
     public static int    EMERG_TAPS      = 2;    // cate apasari
     public static long   EMERG_WINDOW_MS = 700;  // in cat timp (de la prima la ultima)
-    public static double EMERG_INTAKE_RPM    = 4500;
-    public static double EMERG_TRANSFER_RPM  = 3245;
+    public static double EMERG_INTAKE_RPM    = 2750; //4500
+    public static double EMERG_TRANSFER_RPM  = 2750; //3245
     public static double EMERG_OUTTAKE_RPM   = -4500;
     public static double EMERG_OUTTRANSF_RPM = -3025;
 
@@ -65,9 +77,13 @@ public class teleopBioBuzzBlue extends LinearOpMode {
     private PolenSource llBB;
     public static boolean USE_NEURAL_DETECTOR = false;
     private PolenSearchDrive driveToPolen;
+    private String polenEroare = "";
 
     @Override
     public void runOpMode() throws InterruptedException {
+
+        // telemetria merge si pe Driver Station si pe Panels (inainte de sasiu/intake, ca sa o primeasca)
+        telemetry = new JoinedTelemetry(telemetry, PanelsTelemetry.INSTANCE.getFtcTelemetry());
 
         sasiu   = new Sasiu(hardwareMap, telemetry);
         intake  = new IntakeBiobuzz(hardwareMap, telemetry);
@@ -78,23 +94,22 @@ public class teleopBioBuzzBlue extends LinearOpMode {
         CalculateTargetRPM.RPM_OFFSET = 0.0;
         calcRPM = new CalculateTargetRPM();
         shooter = new ShooterPSVBlue(hardwareMap, telemetry, calcRPM);
-        turela  = new turelaodometrieNew(hardwareMap);
-        turela.setTelemetry(telemetry);
+        turela  = new TurelaBioBuzz(hardwareMap);
 
+        // Viziune: daca Limelight-ul lipseste, turela merge doar pe odometrie (AUTO trece singur pe ea)
+        hiveVision = new HiveVision(true);
         try {
-            limelightPose = hardwareMap.get(Limelight3A.class, "limelight");
-            limelightPose.setPollRateHz(100);
-            limelightPose.start();
-            limelightPose.pipelineSwitch(0);
-            limelightPoseStarted = true;
+            llTag = new limelightBB(hardwareMap, telemetry);
+            llTag.modBlueTag();
+            turela.setVision(hiveVision);
         } catch (Exception e) {
-            limelightPose = null;
-            limelightPoseStarted = false;
+            llTag = null;
+            telemetry.addLine("!! Limelight init FAILED (turela doar pe odometrie): " + e);
         }
 
         try {
             follower = Constants.create(hardwareMap);
-            follower.setPose(FieldCoords.dinStangaJos(104, 60, Math.toRadians(180))); // la fel ca resetul de pe CIRCLE
+            follower.setPose(FieldCoords.dinStangaJos(126, 35, Math.toRadians(180)));
             localization = new PedroLocalization(follower);
         } catch (Exception e) {
             follower = null;
@@ -105,32 +120,16 @@ public class teleopBioBuzzBlue extends LinearOpMode {
 
         if (localization != null) localization.setTelemetry(telemetry);
 
-        turela.setPoseProvider(new turelaodometrieNew.PoseProvider() {
-            @Override public boolean isReady() {
-                return localization != null && localization.getPose() != null;
-            }
-            @Override public double getHeadingRad() { return localization.getHeadingRad(); }
-            @Override public double getX() {
-                Pose p = (localization != null) ? localization.getPose() : null;
-                return p != null ? FieldCoords.clampX(p.x()) : 0.0;
-            }
-            @Override public double getY() {
-                Pose p = (localization != null) ? localization.getPose() : null;
-                return p != null ? FieldCoords.clampY(p.y()) : 0.0;
-            }
-        });
-
         shooter.init();
+        // Turela TREBUIE sa fie pusa manual drept in fata: pozitia de acum devine 0 si e tinuta cu PIDF.
         turela.init();
-        // Daca saveHomeHere() a fost chemat vreodata, turela se va intoarce la fata robotului in INIT.
-        // Daca nu a fost calibrata inca, apasa TRIANGLE cu turela dreapta in fata pentru calibrare.
-        turela.permiteMotorInit();
-        turela.enableTurelaFixa(); // merge activ la 0° in INIT (fata robot)
+        turelaKiOriginal = TurelaBioBuzz.kI;
+        turelaIMaxOriginal = TurelaBioBuzz.I_MAX;
 
         // Manuta de blocaj pe pozitia BLOCAT la init
         intake.stopper.setPosition(IntakeBiobuzz.STOPPER_BLOCAT);
 
-        // --- Init loop: turela merge la 0 grade (fata robot) daca e calibrata ---
+        // --- Init loop: turela tine 0 grade (pozitia de la init) cu PIDF ---
         while (!isStarted() && !isStopRequested()) {
             // tinuta pe BLOCAT tot init-ul (si urmareste STOPPER_BLOCAT daca il schimbi din Dashboard)
             intake.stopper.setPosition(IntakeBiobuzz.STOPPER_BLOCAT);
@@ -139,35 +138,30 @@ public class teleopBioBuzzBlue extends LinearOpMode {
                 updateShooterFromPose();
             }
 
-            // --- TRIANGLE in INIT: calibreaza "fata robotului" ---
-            if (gamepad1.triangleWasPressed()) {
-                turela.saveHomeHere();
-                telemetry.addLine(">> HOME SALVAT! Turela calibrata.");
-            }
-
-            turela.loop();
+            if (gamepad1.triangleWasPressed()) toggleTurelaKiTest();
+            if (gamepad1.optionsWasPressed()) turela.rezero(); // turela drept in fata
+            if (gamepad1.shareWasPressed()) turela.nextSursa();
+            updateVision(false);
+            turela.update(currentPose());
             shooter.read();
             shooter.update();
             shooter.write();
             telemetry.addLine("=== INIT LOOP (BLUE) ===");
-            telemetry.addData("Turela home calibrat", !Double.isNaN(hardwareParts.turelaodometrieNew.ENCODER_HOME_DEG));
-            if (Double.isNaN(hardwareParts.turelaodometrieNew.ENCODER_HOME_DEG)) {
-                telemetry.addLine("!! Pozitioneaza turela DREPT INAINTE si apasa TRIANGLE !!");
-            } else {
-                telemetry.addData("Turela rel (merge la 0)", "%.1f deg", turela.currentRelDeg);
-            }
+            telemetry.addLine("TEST TURELA: impinge turela 5-10 deg cu mana, da-i drumul, citeste 'Eroare la oprire'.");
+            telemetry.addData("TRIANGLE = integrator kI", turelaKiTest
+                    ? String.format("ON (kI=%.2f, I_MAX=%.2f)", TEST_TURELA_KI, TEST_TURELA_I_MAX) : "OFF");
+            turela.addTelemetry(telemetry, currentPose());
+            hiveVision.addTelemetry(telemetry);
             telemetry.update();
         }
 
         waitForStart();
-        turela.disableSearchOdometrie();
-        turela.enableTurelaFixa(); // tine 0° (fata robot) pana apesi CROSS
+        // turela ramane in HOLD la 0 pana apesi CROSS
 
         shooter.enableAutoAngle(false);
         shooter.autocircleAngle(false);
         shooter.off();
         shooter.setTargetRPM(0.0);
-        turela.permiteMotor();
         useDynamicPower = false;
 
         // ===================== MAIN LOOP =====================
@@ -175,33 +169,28 @@ public class teleopBioBuzzBlue extends LinearOpMode {
 
             // --- Localizare ---
             if (localization != null) localization.update();
-            if (limelightPoseStarted && limelightPose != null && localization != null) {
-                limelightPose.updateRobotOrientation(localization.getHeadingDeg());
-            }
 
-            // --- CROSS: porneste shooter ---
+            // --- CROSS: porneste shooter + tracking-ul cosului ---
             if (gamepad1.crossWasPressed()) {
                 shooter.registerShotInBurst();
                 useDynamicPower = true;
-                turela.disableTurelaFixa();
-                turela.enableSearchOdometrie(); // turela urmareste cosul
+                turela.startTracking();
                 shooter.on();
                 shooter.enableAutoAngle(true);
                 shooter.autocircleAngle(false);
             }
 
-            // --- SQUARE: opreste shooter + RESET turela (revine la 0°, fata robot) ---
+            // --- SQUARE: opreste shooter + opreste tracking-ul (turela ramane pe loc, tinuta de PIDF) ---
             if (gamepad1.squareWasPressed()) {
-                turela.disableSearchOdometrie();
-                turela.init();
-                turela.enableTurelaFixa(); // dupa reset tine turela la 0° (fara fixa, controlul e oprit)
+                turela.stopTracking();
                 useDynamicPower = false;
                 shooter.enableAutoAngle(false);
                 shooter.autocircleAngle(false);
                 shooter.off();
             }
 
-            // --- CIRCLE: reset pozitie localizare ---
+            // --- CIRCLE: reset pozitie localizare + turela inapoi la 0 (pozitia salvata la init) ---
+            // Tracking-ul porneste din nou doar cu CROSS.
             if (gamepad1.circleWasPressed()) {
                 Pose circlePose = FieldCoords.dinStangaJos(104, 60, Math.toRadians(180));
                 if (localization != null) {
@@ -209,41 +198,63 @@ public class teleopBioBuzzBlue extends LinearOpMode {
                 } else if (follower != null) {
                     follower.setPose(circlePose);
                 }
+                turela.returnToZero();
             }
 
-            // --- DPAD: trim turela stanga/dreapta, up = reset trim, down = turela fixa ---
+            // --- DPAD: trim turela stanga/dreapta (doar in tracking), up = reset trim ---
             if (gamepad1.dpadLeftWasPressed())  turela.trimLeft();
             if (gamepad1.dpadRightWasPressed()) turela.trimRight();
             if (gamepad1.dpadUpWasPressed())    turela.resetTrim();
-            // --- DPAD DOWN: turela FIXA la 0° (urgenta) ---
-            if (gamepad1.dpadDownWasPressed())  turela.enableTurelaFixa();
+            // --- OPTIONS: re-zero turela (pune-o manual drept in fata inainte) ---
+            if (gamepad1.optionsWasPressed()) turela.rezero();
 
-            // --- Shooter + turela loop ---
+            // --- SHARE: sursa tintei turelei AUTO -> ODOMETRIE -> VIZIUNE ---
+            if (gamepad1.shareWasPressed()) turela.nextSursa();
+
+            // --- TRIANGLE: test integrator turela (kI) on / off ---
+            if (gamepad1.triangleWasPressed()) toggleTurelaKiTest();
+
+            // --- DPAD DOWN: urgenta, opreste tracking-ul si duce turela la 0 ---
+            if (gamepad1.dpadDownWasPressed())  turela.returnToZero();
+
+            // --- Shooter + turela loop (tinta setata in updateShooterFromPose, inainte de update) ---
             if (localization != null) updateShooterFromPose();
-            turela.loop();
+            updateVision(driveToPolen != null && driveToPolen.isActiv());
+            turela.update(currentPose());
             shooter.read();
             shooter.update();
             shooter.write();
 
-            // --- PolenSearchDrive toggle (right stick button) ---
+            // --- L3 (apasare stick stang): servo Limelight AprilTag <-> bile ---
+            if (gamepad1.leftStickButtonWasPressed()) intake.toggleLimelightServo();
+
+            // --- R3 (apasare stick drept): DETECTIE BILE (PolenSearchDrive) pornit / oprit ---
+            // pornit: servo Limelight pe bile + pipeline bile; oprit: servo pe AprilTag + pipeline tag-uri
             if (gamepad1.rightStickButtonWasPressed()) {
                 if (driveToPolen != null && driveToPolen.isActiv()) {
                     driveToPolen.disable();
+                    intake.setLimelightServo(true);
                     if (llBB != null) llBB.modBlueTag();
+                    if (llTag != null) llTag.modBlueTag();
                 } else {
                     try {
                         if (llBB == null) {
+                            // fara detector neuronal: acelasi obiect ca pentru tag-uri (un singur proprietar al pipeline-ului)
                             llBB = USE_NEURAL_DETECTOR
                                     ? new PolenDetector(hardwareMap, telemetry)
-                                    : new limelightBB(hardwareMap, telemetry);
+                                    : (llTag != null ? llTag : new limelightBB(hardwareMap, telemetry));
                             driveToPolen = new PolenSearchDrive(llBB);
                             driveToPolen.setPoseProvider(() -> localization != null
                                     ? FieldCoords.inStangaJos(localization.getPose()) : null);
                         }
+                        intake.setLimelightServo(false);
                         driveToPolen.enable();
+                        polenEroare = "";
                     } catch (Exception e) {
                         llBB = null;
                         driveToPolen = null;
+                        intake.setLimelightServo(true);
+                        polenEroare = e.toString();
                     }
                 }
             }
@@ -266,8 +277,8 @@ public class teleopBioBuzzBlue extends LinearOpMode {
                 // 4 bile detectate: oprim intake
                 intake.stop();
             } else if (gamepad1.right_trigger > 0.1) {
-                intake.setIntakeRPM(3500);
-                intake.setTransferRPM(4500);
+                intake.setIntakeRPM(5000);
+                intake.setTransferRPM(5000);
             } else if (polenActiv && driveToPolen.vreaIntake()) {
                 intake.setIntakeRPM(PolenSearchDrive.INTAKE_RPM);
                 intake.setTransferRPM(TRANSFER_COLLECT_RPM);
@@ -326,6 +337,7 @@ public class teleopBioBuzzBlue extends LinearOpMode {
 
             // --- Telemetrie ---
             telemetry.addLine("=== TELEOP BLUE ===");
+            telemetry.addData("TRIANGLE = integrator kI (test)", turelaKiTest ? "ON" : "OFF");
             telemetry.addData("Shooter ON / dynPower", shooter.on + " / " + useDynamicPower);
             telemetry.addData("ANGLE_ADJUST", ANGLE_ADJUST);
             telemetry.addData("TargetRPM (raw / filt)", "%.0f / %.0f", calcRPM.getRPMRaw(), calcRPM.getRPM());
@@ -341,11 +353,7 @@ public class teleopBioBuzzBlue extends LinearOpMode {
                 telemetry.addLine("!!! OVERRIDE URGENTA: " + (emergOuttake ? "OUTTAKE" : "INTAKE") + " !!!");
             }
             telemetry.addData("Transfer A filtrat", "%.2f (plin: %b)", intake.getTransferFilteredAmps(), transferFull);
-            telemetry.addData("Turela rel / raw / eroare", "%.1f / %.1f / %.1f deg",
-                    turela.currentRelDeg, turela.rawRelDeg, turela.turretErrorDeg);
-            telemetry.addData("Turela trim (deg)", "%.1f", turela.getManualTrim());
-            telemetry.addData("Turela tracking / fix", turela.turelaStart + " / " + turela.isTurelaFixaActive());
-            telemetry.addData("Turela home calibrat (TRIANGLE)", !Double.isNaN(hardwareParts.turelaodometrieNew.ENCODER_HOME_DEG));
+            turela.addTelemetry(telemetry, currentPose());
             if (localization != null && localization.getPose() != null) {
                 Pose p = localization.getPose();
                 telemetry.addData("Pozitie custom X / Y", "%.1f / %.1f", p.x(), p.y());
@@ -355,14 +363,17 @@ public class teleopBioBuzzBlue extends LinearOpMode {
             } else {
                 telemetry.addLine("LOCALIZARE LIPSA");
             }
-            telemetry.addData("PolenSearchDrive", polenActiv);
+            telemetry.addData("L3 = servo Limelight", intake.isLimelightPeTaguri() ? "AprilTag" : "bile");
+            telemetry.addData("R3 = DETECTIE BILE", polenActiv ? "ACTIV" : "oprit");
+            if (!polenEroare.isEmpty()) telemetry.addLine("!! Detectie bile nu a pornit: " + polenEroare);
             if (polenActiv) {
                 telemetry.addData("Polen vizibil / comanda", driveToPolen.bilaVizibila() + " / " + driveToPolen.areComanda());
                 telemetry.addData("Polen fwd/str/turn", "%.2f / %.2f / %.2f",
                         driveToPolen.getForward(), driveToPolen.getStrafe(), driveToPolen.getTurn());
                 llBB.telemetrie();
             }
-            telemetry.addData("LL pose started", limelightPoseStarted);
+            telemetry.addData("SHARE = sursa tinta turela", TurelaBioBuzz.SURSA);
+            hiveVision.addTelemetry(telemetry);
             telemetry.update();
         }
     }
@@ -401,6 +412,33 @@ public class teleopBioBuzzBlue extends LinearOpMode {
         if (!lt) emergOuttake = false;
         if (emergOuttake) ltTaps = 0;
         ltPrev = lt;
+    }
+
+    /** Test: porneste / opreste integratorul turelei cu valorile TEST_TURELA_KI / TEST_TURELA_I_MAX. */
+    private void toggleTurelaKiTest() {
+        turelaKiTest = !turelaKiTest;
+        if (turelaKiTest) {
+            TurelaBioBuzz.kI = TEST_TURELA_KI;
+            TurelaBioBuzz.I_MAX = TEST_TURELA_I_MAX;
+        } else {
+            TurelaBioBuzz.kI = turelaKiOriginal;
+            TurelaBioBuzz.I_MAX = turelaIMaxOriginal;
+        }
+    }
+
+    /**
+     * Citeste tag-urile HIVE-ului din Limelight si actualizeaza tinta din viziune. In PolenSearchDrive Limelight-ul e
+     * pe pipeline-ul de bile (si e citit de PolenSearchDrive): viziunea expira si turela trece pe odometrie.
+     */
+    private void updateVision(boolean polenActiv) {
+        if (llTag == null) { hiveVision.update(null); return; }
+        if (!polenActiv) llTag.update();
+        hiveVision.update(polenActiv ? null : llTag.getRezultatTag());
+    }
+
+    /** Pozitia robotului (FieldCoords, inch, heading in radiani) sau null daca localizarea lipseste. */
+    private Pose currentPose() {
+        return localization != null ? localization.getPose() : null;
     }
 
     private void updateShooterFromPose() {

@@ -1,14 +1,16 @@
 package autotune;
 
+import com.qualcomm.hardware.lynx.LynxModule;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 
 import java.util.ArrayList;
 import java.util.List;
 
-import hardwareParts.turelaodometrieNew;
+import hardwareParts.TurelaBioBuzz;
 
 /**
- * Turret auto-calibration for {@link turelaodometrieNew} (motor + absolute encoder, belt reduction).
+ * Turret auto-calibration for {@link TurelaBioBuzz} (motor + HBE analog absolute encoder on the motor shaft).
+ * Gains are saved in GainStore section "turretBioBuzz" and loaded by TurelaBioBuzz.
  *
  * Fully automatic, no plant model is guessed:
  * 1. Slow power ramp each way   -> breakaway kS, and a direction sanity check
@@ -16,80 +18,113 @@ import hardwareParts.turelaodometrieNew;
  * 3. Ultimate-gain search       -> the REAL control loop (loop rate, filter lag, motor) is driven with P only,
  *                                  kP is raised until the turret oscillates: Ku and the period Tu are measured.
  *                                  kFF is estimated from the peak speed of the saturated steps (0 if unreliable)
- * 4. Design from Ku / Tu        -> start kP = 0.15*Ku, kD = kP*0.125*Tu, kS = 0.3*breakaway (a simulation of
- *                                  stiction + lag plants found this the most robust start)
- * 5. Steps + slow sweep with the real controller (FIX mode), greedy refinement of f, Td/Tu, g
+ * 4. Design from Ku / Tu        -> start kP = 0.15*Ku, kD = kP*0.125*Tu, kS = KS_START_FRAC*breakaway
+ * 5. Steps + slow sweep with the real controller (HOLD mode), greedy refinement of f, Td/Tu, g
  *
- * Safety: the turret must start straight ahead (that position becomes 0); any reading beyond
- * +/-LIMIT_DEG (+/-TEST_GUARD_DEG during the gain search) aborts and cuts power; the gain search clamps
- * the power to TEST_MAX_POWER.
+ * Safety: the turret must start straight ahead (that position becomes 0); any reading (or the braking stop point
+ * v^2 / 2*GUARD_DECEL_DPS2 ahead, confirmed GUARD_CONFIRM readings) beyond +/-LIMIT_DEG (+/-TEST_GUARD_DEG during the gain search) aborts and cuts power;
+ * a candidate overshooting by more than RUNAWAY_DEG is stopped and the turret brought back slowly; verification
+ * runs at most at TUNE_MAX_POWER; the gain search clamps
+ * the power to max(TEST_MAX_POWER, breakaway + TEST_POWER_MARGIN), at most TEST_POWER_CEIL.
  */
 public class TurretTune extends TuneProcedure {
 
-    public static double LIMIT_DEG = 179;
+    /**
+     * Garda dura (grade turela): daca turela E sau, franand de acum, AR AJUNGE dincolo de atat, motorul se
+     * opreste si autotune-ul se opreste. Testele merg pana la +/-45, cablurile permit -115..+135.
+     */
+    public static double LIMIT_DEG = 75;
+    /**
+     * Franarea turelei (grade/s^2) pentru distanta de oprire v^2 / (2 * GUARD_DECEL_DPS2). Masurat pe robot
+     * 2026-12-16: de la -320 la ~0 grade/s in ~70 ms (~4500). Mai mic = garda opreste miscari normale
+     * (cu 2500 a oprit o miscare normala de 520 grade/s spre tinta de 45).
+     */
+    public static double GUARD_DECEL_DPS2 = 4500;
+    /**
+     * Predictia trebuie sa fie dincolo de garda atatea citiri la rand: un glitch analogic izolat (salt de cateva
+     * grade -> viteza falsa) nu opreste autotune-ul. Unghiul real dincolo de garda opreste imediat.
+     */
+    public static int GUARD_CONFIRM = 3;
+    /** Puterea maxima in verificare / rafinare (TurelaBioBuzz.MAX_POWER din teleop poate fi mai mare). */
+    public static double TUNE_MAX_POWER = 0.55;
+    /**
+     * Un candidat care depaseste tinta cu mai mult de atat (grade) e oprit pe loc: motor oprit, turela adusa
+     * incet inapoi la 0, candidatul primeste cost mare. Nu se mai asteapta sa termine pasul.
+     */
+    public static double RUNAWAY_DEG = 15;
     public static double RAMP_PER_S = 0.15;
     public static double MAX_BREAKAWAY = 0.65;
     public static double MAX_OVERSHOOT_DEG = 6.0;
     public static double MAX_SETTLE_S = 0.9;
     public static double MAX_SWEEP_RMS_DEG = 5.0;
-    public static int BUDGET = 7;
+    public static int BUDGET = 14;
 
     /** Ultimate-gain search. */
     public static double TEST_STEP_DEG = 15;
+    /**
+     * Putere maxima in cautarea de gain: cel putin TEST_MAX_POWER, dar si cel putin breakaway + TEST_POWER_MARGIN
+     * (sub frecarea statica turela abia se misca si Ku / kFF ies gresite), fara sa treaca de TEST_POWER_CEIL.
+     */
     public static double TEST_MAX_POWER = 0.30;
-    public static double TEST_GUARD_DEG = 100;
+    public static double TEST_POWER_MARGIN = 0.20;
+    public static double TEST_POWER_CEIL = 0.65;
+    /** kS de pornire, ca fractiune din breakaway (frecarea in miscare e de obicei 60-80% din cea statica). */
+    public static double KS_START_FRAC = 0.7;
+    public static double TEST_GUARD_DEG = 50;
     public static double KP_CEIL = 0.6;
     public static double KP_GROWTH = 1.35;
     public static int KU_MAX_TRIALS = 18;
     public static double MAX_NOISE_RMS_DEG = 1.0;
 
-    private turelaodometrieNew turret;
-    private double oP, oD, oFF, oS, oFilter, oFix;
-    private double oMaxPower, oTol, oRestart, oSlew, oTaper;
-    private boolean oApproach;
+    private TurelaBioBuzz turret;
+    private double oP, oI, oD, oFF, oS, oBias;
+    private double oMaxPower, oDb, oDbExit;
     private double loopSum = 0;
     private int loopN = 0;
     private boolean passed = false;
+    private double kSbreakMeasured = 0.3;
+    private int guardHits = 0;
+
+    /** Candidat oprit pentru ca a depasit tinta cu peste RUNAWAY_DEG. */
+    private static final class Runaway extends RuntimeException {
+        Runaway(String msg) { super(msg); }
+    }
 
     @Override public String name() { return "Turret"; }
-    @Override public String section() { return GainStore.TURRET; }
+    @Override public String section() { return GainStore.TURRET_BIOBUZZ; }
 
     @Override public String[] checklist() {
         return new String[]{
                 "Turret pointing STRAIGHT AHEAD before INIT (becomes 0 deg)",
-                "Turret free to swing +/-60 deg, cables clear",
+                "Turret free to swing +/-60 deg, cables clear (HBE in the analog port \"absolutehbe\")",
                 "Takes ~2 min; the turret will oscillate a little during the gain search"};
     }
 
     @Override protected void setup(HardwareMap hw) {
-        turret = new turelaodometrieNew(hw);
-        turret.init();
-        turret.setZeroAici();
-        oP = turelaodometrieNew.kP; oD = turelaodometrieNew.kD; oFF = turelaodometrieNew.kFF; oS = turelaodometrieNew.kS;
-        oFilter = turelaodometrieNew.ENCODER_FILTER; oFix = turelaodometrieNew.FIXA_REL_DEG;
-        oMaxPower = turelaodometrieNew.MAX_POWER; oTol = turelaodometrieNew.TOLERANCE_DEG;
-        oRestart = turelaodometrieNew.RESTART_ERROR_DEG; oSlew = turelaodometrieNew.DESIRED_SLEW_RATE;
-        oTaper = turelaodometrieNew.kS_TAPER_DEG;
-        oApproach = turelaodometrieNew.APPROACH_CONTROL;
+        turret = new TurelaBioBuzz(hw);
+        turret.init(); // pozitia de acum = 0
+        oP = TurelaBioBuzz.kP; oI = TurelaBioBuzz.kI; oD = TurelaBioBuzz.kD;
+        oFF = TurelaBioBuzz.kFF; oS = TurelaBioBuzz.kS; oBias = TurelaBioBuzz.kBias;
+        oMaxPower = TurelaBioBuzz.MAX_POWER;
+        oDb = TurelaBioBuzz.DEADBAND_DEG; oDbExit = TurelaBioBuzz.DEADBAND_EXIT_DEG;
+        TurelaBioBuzz.MAX_POWER = Math.min(oMaxPower, TUNE_MAX_POWER);
     }
 
     private void restoreTestOverrides() {
-        turelaodometrieNew.MAX_POWER = oMaxPower;
-        turelaodometrieNew.TOLERANCE_DEG = oTol;
-        turelaodometrieNew.RESTART_ERROR_DEG = oRestart;
-        turelaodometrieNew.DESIRED_SLEW_RATE = oSlew;
-        turelaodometrieNew.kS_TAPER_DEG = oTaper;
-        turelaodometrieNew.APPROACH_CONTROL = oApproach;
+        TurelaBioBuzz.MAX_POWER = Math.min(oMaxPower, TUNE_MAX_POWER);
+        TurelaBioBuzz.DEADBAND_DEG = oDb;
+        TurelaBioBuzz.DEADBAND_EXIT_DEG = oDbExit;
     }
 
     @Override protected void stopHardware() {
-        turret.setRawPower(0);
+        turret.disable();
+        setBulkCaching(LynxModule.BulkCachingMode.AUTO); // ce seteaza TuneRunner pentru celelalte mecanisme
         restoreTestOverrides();
-        turelaodometrieNew.ENCODER_FILTER = oFilter;
-        turelaodometrieNew.FIXA_REL_DEG = oFix;
-        turret.disableTurelaFixa();
+        TurelaBioBuzz.MAX_POWER = oMaxPower;
+        TurelaBioBuzz.kI = oI;
         if (!passed) {
-            turelaodometrieNew.kP = oP; turelaodometrieNew.kD = oD; turelaodometrieNew.kFF = oFF; turelaodometrieNew.kS = oS;
+            TurelaBioBuzz.kP = oP; TurelaBioBuzz.kD = oD; TurelaBioBuzz.kFF = oFF; TurelaBioBuzz.kS = oS;
+            TurelaBioBuzz.kBias = oBias;
         }
     }
 
@@ -116,9 +151,17 @@ public class TurretTune extends TuneProcedure {
         while (now() < end) { checkActive(); log.put("angle", angle()).send("rest"); }
     }
 
+    /**
+     * Fara bulk caching cat ruleaza turela: HBE e citit de thread-ul TurelaBioBuzz la ~3 ms, iar cache-ul
+     * comun (AUTO) cu thread-ul principal dadea valori vechi (acelasi unghi 2-3 loop-uri la rand, apoi salt).
+     */
+    private void setBulkCaching(LynxModule.BulkCachingMode mode) {
+        for (LynxModule hub : op.hardwareMap.getAll(LynxModule.class)) hub.setBulkCachingMode(mode);
+    }
+
     @Override protected Result run() throws InterruptedException {
         Result r = new Result();
-        turelaodometrieNew.ENCODER_FILTER = 1.0; // raw angle for identification
+        setBulkCaching(LynxModule.BulkCachingMode.OFF);
 
         // ---------------------------------------------------------- 1. breakaway
         status("1/4 breakaway (static friction)");
@@ -127,9 +170,7 @@ public class TurretTune extends TuneProcedure {
         for (int dir : new int[]{+1, -1}) {
             hold(0.4);
             double a0 = angle(), u = 0, last = now();
-            // diagnostics: raw analog voltage of the absolute encoder + motor quadrature ticks (if a cable is in that port)
             double vMin = Double.MAX_VALUE, vMax = -Double.MAX_VALUE;
-            int q0 = turret.motorTurela.getCurrentPosition();
             while (true) {
                 checkActive();
                 double t = now();
@@ -137,25 +178,22 @@ public class TurretTune extends TuneProcedure {
                 last = t;
                 if (u >= MAX_BREAKAWAY) {
                     turret.setRawPower(0);
-                    int dq = turret.motorTurela.getCurrentPosition() - q0;
-                    String diag = String.format("encoder voltage %.3f..%.3f V, motor ticks moved %d", vMin, vMax, dq);
+                    String diag = String.format("HBE voltage %.3f..%.3f V", vMin, vMax);
                     if (vMax < 0.02)
-                        throw new Abort("absolute encoder reads ~0 V (" + diag + "): analog port \"encoder\" unplugged / wrong port in the config");
-                    if (Math.abs(dq) > 20)
-                        throw new Abort("motor turned but the absolute encoder did not change (" + diag + "): encoder not coupled to the shaft, or belt slipping");
+                        throw new Abort("HBE reads ~0 V (" + diag + "): analog port \"absolutehbe\" unplugged / wrong port in the config");
                     throw new Abort("turret did not move up to power " + MAX_BREAKAWAY + " (" + diag
                             + "). If it physically did not move: motorTurela power cable / port, or too much friction "
-                            + "(raise TurretTune.MAX_BREAKAWAY). If it DID move: the encoder is not seeing it");
+                            + "(raise TurretTune.MAX_BREAKAWAY). If it DID move: HBE not coupled to the shaft");
                 }
                 drive(dir * u);
                 double a = angle();
-                double ev = turret.encoder.getVoltage();
+                double ev = turret.getEncoderVoltage();
                 vMin = Math.min(vMin, ev); vMax = Math.max(vMax, ev);
-                log.put("angle", a).put("u", dir * u).put("encV", ev)
-                        .put("quad", turret.motorTurela.getCurrentPosition() - q0).send("breakaway");
+                log.put("angle", a).put("power", dir * u).put("vel", turret.turretVelDegS)
+                        .put("encV", ev).send("breakaway");
                 if (Math.abs(a - a0) > 0.7) {
-                    require(Math.signum(a - a0) == dir, "positive power moved the turret NEGATIVE: flip "
-                            + "turelaodometrieNew.MOTOR_DIR (or ENCODER_DIR) and run again");
+                    require(Math.signum(a - a0) == dir, "positive power moved the turret NEGATIVE: check ENCODER_DIR first "
+                            + "(Test Turela BioBuzz Senzor: angle must grow to the LEFT), then MOTOR_DIR, and run again");
                     break;
                 }
             }
@@ -163,6 +201,11 @@ public class TurretTune extends TuneProcedure {
         }
         hold(0.4);
         double kSbreak = (breakaway[0] + breakaway[1]) / 2;
+        kSbreakMeasured = kSbreak;
+        // forta constanta intr-o parte (cabluri): breakaway diferit pe cele doua sensuri -> bias
+        double kBias = (breakaway[0] - breakaway[1]) / 2;
+        TurelaBioBuzz.kBias = kBias;
+        r.gains.put("kBias", kBias);
         r.info.put("breakawayPos", breakaway[0]);
         r.info.put("breakawayNeg", breakaway[1]);
 
@@ -180,31 +223,29 @@ public class TurretTune extends TuneProcedure {
         double noiseRms = SysId.std(SysId.toArray(ns));
         r.info.put("noiseRmsDeg", noiseRms);
         require(noiseRms <= MAX_NOISE_RMS_DEG, String.format(
-                "turret angle noise at rest %.2f deg rms (> %.1f): analog encoder wiring / ground / power; "
+                "turret angle noise at rest %.2f deg rms (> %.1f): analog HBE wiring / ground / power; "
                         + "the turret cannot hold a position with this sensor", noiseRms, MAX_NOISE_RMS_DEG));
 
         // ---------------------------------------------------------- 3. ultimate-gain search (real loop, P only)
         status("3/5 gain search (the turret will oscillate a little)");
-        turelaodometrieNew.ENCODER_FILTER = oFilter; // the filter the robot really runs with
-        turret.permiteMotor();
-        turelaodometrieNew.kS = 0;
-        turelaodometrieNew.kD = 0;
-        turelaodometrieNew.kFF = 0;
-        turelaodometrieNew.kS_TAPER_DEG = 0;
-        turelaodometrieNew.TOLERANCE_DEG = 0.2;
-        turelaodometrieNew.RESTART_ERROR_DEG = 0.4;
-        turelaodometrieNew.DESIRED_SLEW_RATE = 1e5;
-        turelaodometrieNew.MAX_POWER = TEST_MAX_POWER;
-        turelaodometrieNew.APPROACH_CONTROL = false; // P pur, ca sa se vada oscilatia limita
-        turret.enableTurelaFixa();
+        TurelaBioBuzz.kS = 0;
+        TurelaBioBuzz.kI = 0; // P pur, ca sa se vada oscilatia limita
+        TurelaBioBuzz.kD = 0;
+        TurelaBioBuzz.kFF = 0;
+        TurelaBioBuzz.DEADBAND_DEG = 0.2;
+        TurelaBioBuzz.DEADBAND_EXIT_DEG = 0.4;
+        final double testPower = Math.min(TEST_POWER_CEIL, Math.max(TEST_MAX_POWER, kSbreak + TEST_POWER_MARGIN));
+        r.info.put("testPower", testPower);
+        TurelaBioBuzz.MAX_POWER = testPower;
+        turret.holdAt(0);
 
         double thr = Math.max(1.0, 6 * noiseRms);
         double kP = Math.max(0.002, 1.3 * kSbreak / TEST_STEP_DEG); // smallest gain that beats stiction on the step
         double ku = Double.NaN, tu = Double.NaN, vPeakBest = 0;
         int trials = 0;
         for (; trials < KU_MAX_TRIALS && kP <= KP_CEIL; trials++) {
-            Trial tr = gainTrial(kP, trials % 2 == 0 ? 1 : -1, thr);
-            if (tr.saturated && !tr.limited) vPeakBest = Math.max(vPeakBest, tr.vPeak); // speed capped by the governor = not the motor's speed
+            Trial tr = gainTrial(kP, trials % 2 == 0 ? 1 : -1, thr, testPower);
+            if (tr.saturated && !tr.limited) vPeakBest = Math.max(vPeakBest, tr.vPeak); // capped by the governor = not the motor's speed
             status(String.format("kP=%.4f %s", kP, tr.sustained ? "oscillates (Tu=" + String.format("%.3f", tr.period) + " s)" : "stable"));
             if (tr.sustained) { ku = kP; tu = tr.period; break; }
             kP *= KP_GROWTH;
@@ -224,21 +265,21 @@ public class TurretTune extends TuneProcedure {
 
         // feedforward from the saturated step: kV ~ (u - kS)/v_peak; unreliable -> disabled (0), never guessed
         double kFFest = 0;
-        if (vPeakBest > 20 && TEST_MAX_POWER > kSbreak) {
-            kFFest = Math.max(0, Math.min(0.003, 0.7 * (TEST_MAX_POWER - kSbreak) / vPeakBest));
+        if (vPeakBest > 20 && testPower > kSbreak) {
+            kFFest = Math.max(0, Math.min(0.003, 0.7 * (testPower - kSbreak) / vPeakBest));
         }
         r.info.put("peakSpeedDegPerS", vPeakBest);
         r.info.put("speedLimitDegPerS", turret.speedLimitDegPerS);
+        r.info.put("forcedAccepts", (double) turret.forcedAccepts);
         r.info.put("kFFest", kFFest);
 
         // ---------------------------------------------------------- 4/5. design from Ku/Tu + verify + refine
         status("4/5 closed-loop verification + refinement");
         restoreTestOverrides();
-        turelaodometrieNew.ENCODER_FILTER = oFilter;
         final double kuF = ku, tuF = tu, kFFF = kFFest, kSb = kSbreak;
         Refiner.Outcome best = Refiner.refine(
-                new double[]{0.15, 0.125, 0.3}, new double[]{1.4, 1.6, 1.6}, new double[]{0.75, 0.65, 0.6},
-                new double[]{0.05, 0.03, 0.05}, new double[]{0.5, 0.30, 1.0}, BUDGET,
+                new double[]{0.15, 0.125, KS_START_FRAC}, new double[]{1.4, 1.6, 1.25}, new double[]{0.75, 0.65, 0.75},
+                new double[]{0.05, 0.03, 0.2}, new double[]{0.5, 0.30, 1.0}, BUDGET,
                 p -> evaluate(designGains(kuF, tuF, kFFF, kSb, p)));
 
         GainDesign.PositionPD g = designGains(kuF, tuF, kFFF, kSb, best.params);
@@ -273,33 +314,37 @@ public class TurretTune extends TuneProcedure {
     }
 
     private void testGuard() {
-        if (Math.abs(turret.currentRelDeg) > TEST_GUARD_DEG) {
+        double predicted = stopPoint();
+        guardHits = Math.abs(predicted) > TEST_GUARD_DEG ? guardHits + 1 : 0;
+        if (Math.abs(turret.angleDeg) > TEST_GUARD_DEG || guardHits >= GUARD_CONFIRM) {
             turret.setRawPower(0);
-            throw new Abort(String.format("turret at %.0f deg during the gain search", turret.currentRelDeg));
+            throw new Abort(String.format("turret at %.0f deg heading to %.0f during the gain search", turret.angleDeg, predicted));
         }
     }
 
     /** One P-only step of +/-TEST_STEP_DEG with the real loop; reports whether it keeps oscillating. */
-    private Trial gainTrial(double kP, int dir, double thr) {
-        turelaodometrieNew.kP = kP;
-        turelaodometrieNew.FIXA_REL_DEG = 0;
+    private Trial gainTrial(double kP, int dir, double thr, double testPower) {
+        TurelaBioBuzz.kP = kP;
+        turret.holdAt(0);
         double ts = now();
-        while (now() - ts < 0.6) { checkActive(); turret.loop(); testGuard(); }
-        double y0 = turret.currentRelDeg;
+        while (now() - ts < 0.6) { checkActive(); turret.update(null); testGuard(); }
+        double y0 = turret.angleDeg;
         double target = dir * TEST_STEP_DEG;
-        turelaodometrieNew.FIXA_REL_DEG = target;
+        turret.holdAt(target);
 
         List<Double> tl = new ArrayList<>(), al = new ArrayList<>();
         int hits0 = turret.speedLimitHits;
         ts = now();
         while (now() - ts < 1.4) {
             checkActive();
-            turret.loop();
+            turret.update(null);
             testGuard();
             tl.add(now() - ts);
-            al.add(turret.currentRelDeg);
-            log.put("angle", turret.currentRelDeg).put("target", target).put("power", turret.power)
-                    .put("kP", kP).send("gain");
+            al.add(turret.angleDeg);
+            log.put("angle", turret.angleDeg).put("target", target).put("error", turret.errorDeg)
+                    .put("power", turret.power).put("vel", turret.turretVelDegS).put("vLimit", turret.speedLimitDegPerS)
+                    .put("kP", kP).put("encV", turret.voltage).put("hbeRaw", turret.hbeRawDeg)
+                    .put("glitches", turret.glitchCount).put("sampleMs", turret.sampleMs).send("gain");
         }
         int n = tl.size();
         Trial tr = new Trial();
@@ -309,7 +354,7 @@ public class TurretTune extends TuneProcedure {
         loopN++;
         double[] T = SysId.toArray(tl), A = SysId.toArray(al);
 
-        tr.saturated = kP * Math.abs(target - y0) >= TEST_MAX_POWER;
+        tr.saturated = kP * Math.abs(target - y0) >= testPower;
         for (int i = 0; i + 3 < n && T[i] < 0.7; i++) {
             tr.vPeak = Math.max(tr.vPeak, Math.abs(A[i + 3] - A[i]) / Math.max(T[i + 3] - T[i], 1e-3));
         }
@@ -349,35 +394,56 @@ public class TurretTune extends TuneProcedure {
     }
 
     private static void setGains(GainDesign.PositionPD g) {
-        turelaodometrieNew.kP = g.kP;
-        turelaodometrieNew.kD = g.kD;
-        turelaodometrieNew.kFF = g.kFF;
-        turelaodometrieNew.kS = g.kS;
+        TurelaBioBuzz.kP = g.kP;
+        TurelaBioBuzz.kD = g.kD;
+        TurelaBioBuzz.kFF = g.kFF;
+        TurelaBioBuzz.kS = g.kS;
     }
 
-    /** Uses the real controller (EMERGENCY FIX mode, target = FIXA_REL_DEG). */
+    /** Uses the real controller (HOLD mode at fixed targets). */
     private Refiner.Eval evaluate(GainDesign.PositionPD g) {
+        try {
+            return evaluateSteps(g);
+        } catch (Runaway rw) {
+            recoverToZero();
+            Refiner.Eval e = new Refiner.Eval();
+            e.cost = 100;
+            e.pass = false;
+            e.summary = "RUNAWAY " + rw.getMessage() + String.format(" kP=%.4f kD=%.5f kS=%.3f", g.kP, g.kD, g.kS);
+            status("eval STOPPED: " + e.summary);
+            return e;
+        }
+    }
+
+    private Refiner.Eval evaluateSteps(GainDesign.PositionPD g) {
         setGains(g);
-        turret.enableTurelaFixa();
         Refiner.Eval e = new Refiner.Eval();
         e.cost = 0;
         e.pass = true;
         StringBuilder why = new StringBuilder();
-        double band = turelaodometrieNew.RESTART_ERROR_DEG;
+        double band = TurelaBioBuzz.DEADBAND_EXIT_DEG;
 
         double[] targets = {15, -15, 45, -45, 0};
         double worstOs = 0, worstSettle = 0;
         for (double target : targets) {
-            turelaodometrieNew.FIXA_REL_DEG = target;
+            turret.holdAt(target);
             List<Double> tl = new ArrayList<>(), yl = new ArrayList<>();
-            double y0 = turret.currentRelDeg, ts = now();
+            double y0 = turret.angleDeg, ts = now();
             while (now() - ts < 1.8) {
                 checkActive();
-                turret.loop();
+                turret.update(null);
                 angleGuard();
-                tl.add(now() - ts); yl.add(turret.currentRelDeg);
-                log.put("angle", turret.currentRelDeg).put("target", target).put("power", turret.power)
-                        .put("kP", g.kP).put("kD", g.kD).send("verify");
+                double past = Math.signum(target - y0) * (turret.angleDeg - target); // >0 = dincolo de tinta
+                if (target != y0 && past > RUNAWAY_DEG) {
+                    turret.setRawPower(0);
+                    throw new Runaway(String.format("overshoot %.0f deg past %.0f", past, target));
+                }
+                tl.add(now() - ts); yl.add(turret.angleDeg);
+                log.put("angle", turret.angleDeg).put("target", target).put("error", turret.errorDeg)
+                        .put("power", turret.power).put("vel", turret.turretVelDegS).put("vLimit", turret.speedLimitDegPerS)
+                        .put("kP", g.kP).put("kD", g.kD).put("kS", g.kS).put("encV", turret.voltage)
+                        .put("hbeRaw", turret.hbeRawDeg).put("glitches", turret.glitchCount)
+                        .put("sampleMs", turret.sampleMs).send("verify");
             }
             SysId.StepMetrics m = SysId.stepMetrics(SysId.toArray(tl), SysId.toArray(yl), y0, target, band);
             double settle = Double.isNaN(m.settleTime) ? 2.0 : m.settleTime;
@@ -388,27 +454,31 @@ public class TurretTune extends TuneProcedure {
         }
 
         // slow sweep -30 -> +30 at 30 deg/s: tracking quality
-        turelaodometrieNew.FIXA_REL_DEG = -30;
+        turret.holdAt(-30);
         double ts = now();
-        while (now() - ts < 1.0) { checkActive(); turret.loop(); angleGuard(); }
+        while (now() - ts < 1.0) { checkActive(); turret.update(null); angleGuard(); }
         double sumSq = 0;
         int n = 0;
         ts = now();
         while (now() - ts < 2.0) {
             checkActive();
             double t = now() - ts;
-            turelaodometrieNew.FIXA_REL_DEG = -30 + 30 * t;
-            turret.loop();
+            turret.holdAt(-30 + 30 * t);
+            turret.update(null);
             angleGuard();
-            if (t > 0.3) { sumSq += turret.turretErrorDeg * turret.turretErrorDeg; n++; }
-            log.put("angle", turret.currentRelDeg).put("target", turelaodometrieNew.FIXA_REL_DEG)
-                    .put("power", turret.power).send("sweep");
+            if (t > 0.3 && Math.abs(turret.errorDeg) > RUNAWAY_DEG) {
+                turret.setRawPower(0);
+                throw new Runaway(String.format("sweep error %.0f deg", turret.errorDeg));
+            }
+            if (t > 0.3) { sumSq += turret.errorDeg * turret.errorDeg; n++; }
+            log.put("angle", turret.angleDeg).put("target", turret.targetDeg).put("error", turret.errorDeg)
+                    .put("power", turret.power).put("vel", turret.turretVelDegS).send("sweep");
         }
         double rms = Math.sqrt(sumSq / Math.max(1, n));
         e.cost += rms / 3.0;
-        turelaodometrieNew.FIXA_REL_DEG = 0;
+        turret.holdAt(0);
         ts = now();
-        while (now() - ts < 0.8) { checkActive(); turret.loop(); angleGuard(); }
+        while (now() - ts < 0.8) { checkActive(); turret.update(null); angleGuard(); }
 
         if (worstOs > MAX_OVERSHOOT_DEG) { e.pass = false; why.append("overshoot; "); }
         if (worstSettle > MAX_SETTLE_S) { e.pass = false; why.append("slow settle; "); }
@@ -419,10 +489,51 @@ public class TurretTune extends TuneProcedure {
         return e;
     }
 
+    /** Unde s-ar opri turela daca ar frana de acum (grade turela). */
+    private double stopPoint() {
+        double v = turret.turretVelDegS;
+        return turret.angleDeg + v * Math.abs(v) / (2.0 * GUARD_DECEL_DPS2);
+    }
+
+    /** Garda dura cu predictie: unde s-ar opri turela daca franeaza acum. */
     private void angleGuard() {
-        if (Math.abs(turret.currentRelDeg) > LIMIT_DEG) {
+        double a = turret.angleDeg;
+        double predicted = stopPoint();
+        guardHits = Math.abs(predicted) > LIMIT_DEG ? guardHits + 1 : 0;
+        if (Math.abs(a) > LIMIT_DEG || guardHits >= GUARD_CONFIRM) {
             turret.setRawPower(0);
-            throw new Abort(String.format("turret at %.0f deg during verification", turret.currentRelDeg));
+            throw new Abort(String.format("turret at %.0f deg heading to %.0f (guard +/-%.0f): stopped", a, predicted, LIMIT_DEG));
         }
+    }
+
+    /** Dupa un candidat oprit: asteapta sa se opreasca, apoi o aduce incet (open-loop, sub 60 deg/s) la 0. */
+    private void recoverToZero() {
+        turret.setRawPower(0);
+        double ts = now();
+        while (now() - ts < 1.0) {
+            checkActive();
+            turret.readAngleDeg();
+            if (Math.abs(turret.turretVelDegS) < 10 && now() - ts > 0.3) break;
+        }
+        double u = Math.min(TUNE_MAX_POWER, kSbreakMeasured + 0.08);
+        ts = now();
+        while (true) {
+            checkActive();
+            double a = turret.readAngleDeg();
+            if (Math.abs(a) > LIMIT_DEG) {
+                turret.setRawPower(0);
+                throw new Abort(String.format("turret at %.0f deg after a stopped candidate: put it straight and re-run", a));
+            }
+            if (Math.abs(a) < 3.0) break;
+            if (now() - ts > 6.0) {
+                turret.setRawPower(0);
+                throw new Abort("could not bring the turret back to 0 after a stopped candidate");
+            }
+            boolean tooFast = Math.abs(turret.turretVelDegS) > 60 && Math.signum(turret.turretVelDegS) == -Math.signum(a);
+            drive(tooFast ? 0.0 : -Math.signum(a) * u);
+            log.put("angle", a).put("power", turret.power).put("vel", turret.turretVelDegS).send("recover");
+        }
+        turret.setRawPower(0);
+        turret.holdAt(0);
     }
 }

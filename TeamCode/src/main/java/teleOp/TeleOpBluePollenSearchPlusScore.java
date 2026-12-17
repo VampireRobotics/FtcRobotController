@@ -5,6 +5,7 @@ import static hardwareParts.ShooterPSV.ANGLE_ADJUST;
 import com.acmerobotics.dashboard.config.Config;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
@@ -22,7 +23,7 @@ import localization.PedroLocalization;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
 import com.qualcomm.hardware.limelightvision.Limelight3A;
-
+@Disabled
 @Config
 @TeleOp(name="TeleOpBluePollenSearchPlusScore")
 public class TeleOpBluePollenSearchPlusScore extends LinearOpMode {

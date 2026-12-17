@@ -3,7 +3,10 @@ package autotune;
 import com.acmerobotics.dashboard.FtcDashboard;
 import com.acmerobotics.dashboard.config.Config;
 import com.acmerobotics.dashboard.telemetry.TelemetryPacket;
+import com.bylazar.telemetry.PanelsTelemetry;
+import com.bylazar.telemetry.TelemetryManager;
 import com.qualcomm.hardware.lynx.LynxModule;
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
@@ -12,11 +15,12 @@ import hardwareParts.ShooterPSV;
 import hardwareParts.turelaodometrieNew;
 
 /**
- * Hands-on check of the loaded gains, with live graphs in FTC Dashboard:
+ * Hands-on check of the loaded gains, with live graphs in Panels (Graph tab) and FTC Dashboard:
  *   A = shooter to VERIFY_RPM, X = shooter to 0.6*VERIFY_RPM, B = shooter off
  *   dpad left / right / up = turret to +30 / -30 / 0 deg
  *   right bumper (hold) = transfer at VERIFY_TRANSFER_RPM
  */
+//@Disabled
 @Config
 @TeleOp(name = "AutoTune Verify", group = "AutoTune")
 public class AutoTuneVerify extends LinearOpMode {
@@ -72,7 +76,22 @@ public class AutoTuneVerify extends LinearOpMode {
             p.put("turret/power", turret.power);
             p.put("transfer/target", intake.targetTransferRPM);
             p.put("transfer/rpm", intake.getTransferRPM());
-            FtcDashboard.getInstance().sendTelemetryPacket(p);
+            FtcDashboard dash = FtcDashboard.getInstance();
+            if (dash != null) dash.sendTelemetryPacket(p);
+
+            // Panels Graph: one "key: value" line per value (Locale.US: dot as decimal separator)
+            TelemetryManager pt = PanelsTelemetry.INSTANCE.getTelemetry();
+            if (pt.getShouldUpdateLines()) {
+                graph(pt, "shooter/target", shooter.TARGET);
+                graph(pt, "shooter/rpm", shooter.wheelVelocityRPM);
+                graph(pt, "shooter/power", shooter.POWER);
+                graph(pt, "turret/target", turelaodometrieNew.FIXA_REL_DEG);
+                graph(pt, "turret/angle", turret.currentRelDeg);
+                graph(pt, "turret/power", turret.power);
+                graph(pt, "transfer/target", intake.targetTransferRPM);
+                graph(pt, "transfer/rpm", intake.getTransferRPM());
+                pt.update();
+            }
 
             telemetry.addData("Shooter kS/kV/kP/kI", "%.3f / %.3f / %.3f / %.3f",
                     ShooterPSV.kS, ShooterPSV.kV, ShooterPSV.kP, ShooterPSV.kI);
@@ -87,5 +106,9 @@ public class AutoTuneVerify extends LinearOpMode {
         shooter.off();
         turret.setRawPower(0);
         intake.stopTransfer();
+    }
+
+    private static void graph(TelemetryManager pt, String key, double value) {
+        pt.addData(key, String.format(java.util.Locale.US, "%.4f", value));
     }
 }

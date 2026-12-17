@@ -1,5 +1,6 @@
 package teleOp;
 
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
@@ -7,6 +8,7 @@ import com.qualcomm.robotcore.hardware.DcMotor;
 import hardwareParts.absoluteEncoder;
 
 @TeleOp(name = "Test Absolute EncoderPulaInDinti")
+@Disabled
 public class testAbsoluteEncoderPulaInDinti extends LinearOpMode {
 
     public DcMotor motor1 = null;

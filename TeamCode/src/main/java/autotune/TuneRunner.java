@@ -1,5 +1,7 @@
 package autotune;
 
+import com.bylazar.telemetry.JoinedTelemetry;
+import com.bylazar.telemetry.PanelsTelemetry;
 import com.qualcomm.hardware.lynx.LynxModule;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 
@@ -17,6 +19,27 @@ public final class TuneRunner {
     private TuneRunner() {}
 
     public static void run(LinearOpMode op, TuneProcedure... procedures) throws InterruptedException {
+        // text telemetry on the Driver Station AND in Panels; graph rows go to Panels from TuneLog
+        long panelsInterval = -1;
+        try {
+            op.telemetry = new JoinedTelemetry(op.telemetry, PanelsTelemetry.INSTANCE.getFtcTelemetry());
+            panelsInterval = PanelsTelemetry.INSTANCE.getTelemetry().getUpdateInterval();
+            PanelsTelemetry.INSTANCE.getTelemetry().setUpdateInterval(TuneLog.PANELS_INTERVAL_MS);
+        } catch (RuntimeException ignored) {
+            // Panels not available: Driver Station only
+        }
+        try {
+            runAll(op, procedures);
+        } finally {
+            TuneLog.statusLine = "";
+            if (panelsInterval > 0) {
+                try { PanelsTelemetry.INSTANCE.getTelemetry().setUpdateInterval(panelsInterval); }
+                catch (RuntimeException ignored) { }
+            }
+        }
+    }
+
+    private static void runAll(LinearOpMode op, TuneProcedure... procedures) throws InterruptedException {
         // bulk reads: one hub transaction per loop -> faster, more regular loop timing for system ID
         for (LynxModule hub : op.hardwareMap.getAll(LynxModule.class)) {
             hub.setBulkCachingMode(LynxModule.BulkCachingMode.AUTO);
@@ -44,7 +67,8 @@ public final class TuneRunner {
                 for (String c : p.checklist()) op.telemetry.addLine("  [ ] " + c);
             }
             op.telemetry.addLine("");
-            op.telemetry.addLine("Dashboard graphs: http://192.168.43.1:8080/dash");
+            op.telemetry.addLine("Graphs: Panels http://192.168.43.1:8001 (Graph tab)");
+            op.telemetry.addLine("    or Dashboard http://192.168.43.1:8080/dash");
             op.telemetry.update();
             op.sleep(100);
         }
@@ -78,6 +102,7 @@ public final class TuneRunner {
         // apply what was just saved so a following OpMode (or Dashboard) sees it
         GainStore.applyShooter();
         GainStore.applyTurret();
+        GainStore.applyTurretBioBuzz();
         GainStore.applyIntake();
         GainStore.applyTransfer();
         GainStore.applyDrive();

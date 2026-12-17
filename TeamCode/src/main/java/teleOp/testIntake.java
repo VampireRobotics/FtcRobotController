@@ -1,10 +1,12 @@
 package teleOp;
 
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import hardwareParts.IntakeBiobuzz;
 
 @TeleOp(name = "testIntake")
+@Disabled
 public class testIntake extends LinearOpMode {
 
     public IntakeBiobuzz intake;

@@ -17,6 +17,7 @@ import java.util.Map;
 import hardwareParts.IntakeBiobuzz;
 import hardwareParts.Sasiu;
 import hardwareParts.ShooterPSV;
+import hardwareParts.TurelaBioBuzz;
 import hardwareParts.turelaodometrieNew;
 
 /**
@@ -34,6 +35,8 @@ public final class GainStore {
     public static final String SHOOTER = "shooter";
     public static final String TURRET = "turret";
     public static final String TURRET_HOME = "turret_home";
+    /** Gainurile controlerului nou (TurelaBioBuzz); "turret" ramane pentru turelaodometrieNew. */
+    public static final String TURRET_BIOBUZZ = "turretBioBuzz";
     public static final String INTAKE = "intake";
     public static final String TRANSFER = "transfer";
     public static final String DRIVE = "drive";
@@ -173,6 +176,18 @@ public final class GainStore {
         turelaodometrieNew.kD = get(g, "kD", turelaodometrieNew.kD);
         turelaodometrieNew.kFF = get(g, "kFF", turelaodometrieNew.kFF);
         turelaodometrieNew.kS = get(g, "kS", turelaodometrieNew.kS);
+    }
+
+    /** Coeficientii PIDF ai TurelaBioBuzz, salvati de AutoTuneTurret (TurretTune). */
+    public static void applyTurretBioBuzz() {
+        Map<String, Double> g = pending(TURRET_BIOBUZZ);
+        if (g == null) return;
+        TurelaBioBuzz.kP = get(g, "kP", TurelaBioBuzz.kP);
+        TurelaBioBuzz.kI = get(g, "kI", TurelaBioBuzz.kI);
+        TurelaBioBuzz.kD = get(g, "kD", TurelaBioBuzz.kD);
+        TurelaBioBuzz.kFF = get(g, "kFF", TurelaBioBuzz.kFF);
+        TurelaBioBuzz.kS = get(g, "kS", TurelaBioBuzz.kS);
+        TurelaBioBuzz.kBias = get(g, "kBias", TurelaBioBuzz.kBias);
     }
 
     /** Incarca calibrarea "fata robot" salvata cu saveTurretHome(). */

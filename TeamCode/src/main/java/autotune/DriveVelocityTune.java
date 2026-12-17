@@ -1,5 +1,6 @@
 package autotune;
 
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.HardwareMap;
@@ -24,6 +25,7 @@ import hardwareParts.Sasiu;
  * 2. Per-wheel F = 32767/max, P = pFrac*F, I = iFrac*P. Steps at 40/70/90/40 % of the slowest wheel's max,
  *    all wheels together; greedy refinement of pFrac. A candidate that fails never beats one that passes.
  */
+//@Disabled
 public class DriveVelocityTune extends TuneProcedure {
 
     public static double MAX_OVERSHOOT_FRAC = 0.07;

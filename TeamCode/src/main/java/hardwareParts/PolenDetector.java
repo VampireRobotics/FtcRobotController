@@ -81,7 +81,7 @@ public class PolenDetector implements PolenSource {
 
     public PolenDetector(HardwareMap hw, Telemetry telemetry) {
         this.telemetry = telemetry;
-        limelight = hw.get(Limelight3A.class, "limelight");
+        limelight = LimelightFinder.find(hw);
         llUrl = citesteBaseUrl();
         limelight.setPollRateHz(POLL_HZ);
         limelight.start();

@@ -50,6 +50,8 @@ public class limelightBB implements PolenSource {
     // ---- ultimul AprilTag vazut ----
     private boolean tagVizibil = false;
     private int tagId = -1;
+    /** Ultimul rezultat valid de pe pipeline-ul de AprilTag (pentru HiveVision), null in rest. */
+    private LLResult rezultatTag = null;
     private double tagTx = 0, tagTy = 0, tagTa = 0;
 
     // ---- scor de alegere + lock (optional, vezi setScorAlegere) ----
@@ -75,7 +77,7 @@ public class limelightBB implements PolenSource {
 
     public limelightBB(HardwareMap hw, Telemetry telemetry) {
         this.telemetry = telemetry;
-        limelight = hw.get(Limelight3A.class, "limelight");
+        limelight = LimelightFinder.find(hw);
         llUrl = citesteBaseUrl();
         limelight.setPollRateHz(200);
         limelight.start();
@@ -141,6 +143,7 @@ public class limelightBB implements PolenSource {
     /** Apeleaza in fiecare loop. Citeste rezultatul in functie de pipeline-ul activ. */
     public void update() {
         tagVizibil = false;
+        rezultatTag = null;
         bilaVizibila = false;
         detectii.clear();
 
@@ -169,6 +172,7 @@ public class limelightBB implements PolenSource {
         if (pipelineCurent == PIPELINE_BILE) {
             citesteBile(res);
         } else {
+            rezultatTag = res;
             citesteTaguri(res);
         }
     }
@@ -280,6 +284,9 @@ public class limelightBB implements PolenSource {
     public double getBilaTa()    { return bilaTa; }
 
     public int getPipeline()     { return pipelineCurent; }
+
+    /** Rezultatul complet de AprilTag din ultimul update() (toate tag-urile), sau null. Pentru HiveVision. */
+    public LLResult getRezultatTag() { return rezultatTag; }
 
     /** Cate apeluri update() la rand fara Limelight conectat / fara rezultat. 0 = e ok. */
     public int getCicluriFaraLL() { return ciclurisFaraLL; }

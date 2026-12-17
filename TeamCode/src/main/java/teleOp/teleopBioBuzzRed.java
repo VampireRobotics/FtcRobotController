@@ -65,6 +65,7 @@ public class teleopBioBuzzRed extends LinearOpMode {
     private PolenSource llBB;
     public static boolean USE_NEURAL_DETECTOR = false;
     private PolenSearchDrive driveToPolen;
+    private String polenEroare = "";
 
     @Override
     public void runOpMode() throws InterruptedException {
@@ -94,7 +95,7 @@ public class teleopBioBuzzRed extends LinearOpMode {
 
         try {
             follower = Constants.create(hardwareMap);
-            follower.setPose(FieldCoords.dinStangaJos(38, 60, 0)); // la fel ca resetul de pe CIRCLE
+            follower.setPose(FieldCoords.dinStangaJos(13, 110, 0));
             localization = new PedroLocalization(follower);
         } catch (Exception e) {
             follower = null;
@@ -125,7 +126,7 @@ public class teleopBioBuzzRed extends LinearOpMode {
         // Daca saveHomeHere() a fost chemat vreodata, turela se va intoarce la fata robotului in INIT.
         // Daca nu a fost calibrata inca, apasa TRIANGLE cu turela dreapta in fata pentru calibrare.
         turela.permiteMotorInit();
-        turela.enableTurelaFixa(); // merge activ la 0° in INIT (fata robot)
+        turela.enableTurelaHome(); // merge activ la 0° in INIT (fata robot)
 
         // Manuta de blocaj pe pozitia BLOCAT la init
         intake.stopper.setPosition(IntakeBiobuzz.STOPPER_BLOCAT);
@@ -161,7 +162,7 @@ public class teleopBioBuzzRed extends LinearOpMode {
 
         waitForStart();
         turela.disableSearchOdometrie();
-        turela.enableTurelaFixa(); // tine 0° (fata robot) pana apesi CROSS
+        turela.enableTurelaHome(); // tine 0° (fata robot) pana apesi CROSS
 
         shooter.enableAutoAngle(false);
         shooter.autocircleAngle(false);
@@ -194,7 +195,7 @@ public class teleopBioBuzzRed extends LinearOpMode {
             if (gamepad1.squareWasPressed()) {
                 turela.disableSearchOdometrie();
                 turela.init();
-                turela.enableTurelaFixa(); // dupa reset tine turela la 0° (fara fixa, controlul e oprit)
+                turela.enableTurelaHome(); // dupa reset tine turela la 0° (fara fixa, controlul e oprit)
                 useDynamicPower = false;
                 shooter.enableAutoAngle(false);
                 shooter.autocircleAngle(false);
@@ -203,12 +204,15 @@ public class teleopBioBuzzRed extends LinearOpMode {
 
             // --- CIRCLE: reset pozitie localizare ---
             if (gamepad1.circleWasPressed()) {
-                Pose circlePose = FieldCoords.dinStangaJos(38, 60, 0);
+                Pose circlePose = FieldCoords.dinStangaJos(40, 60, 0);
                 if (localization != null) {
                     localization.resetPose(circlePose);
                 } else if (follower != null) {
                     follower.setPose(circlePose);
                 }
+                // turela inapoi la 0 (fata robot); tracking-ul porneste din nou doar cu CROSS
+                turela.disableSearchOdometrie();
+                turela.enableTurelaHome();
             }
 
             // --- DPAD: trim turela stanga/dreapta, up = reset trim, down = turela fixa ---
@@ -216,7 +220,7 @@ public class teleopBioBuzzRed extends LinearOpMode {
             if (gamepad1.dpadRightWasPressed()) turela.trimRight();
             if (gamepad1.dpadUpWasPressed())    turela.resetTrim();
             // --- DPAD DOWN: turela FIXA la 0° (urgenta) ---
-            if (gamepad1.dpadDownWasPressed())  turela.enableTurelaFixa();
+            if (gamepad1.dpadDownWasPressed())  turela.enableTurelaHome();
 
             // --- Shooter + turela loop ---
             if (localization != null) updateShooterFromPose();
@@ -225,10 +229,15 @@ public class teleopBioBuzzRed extends LinearOpMode {
             shooter.update();
             shooter.write();
 
-            // --- PolenSearchDrive toggle (right stick button) ---
+            // --- L3 (apasare stick stang): servo Limelight AprilTag <-> bile ---
+            if (gamepad1.leftStickButtonWasPressed()) intake.toggleLimelightServo();
+
+            // --- R3 (apasare stick drept): DETECTIE BILE (PolenSearchDrive) pornit / oprit ---
+            // pornit: servo Limelight pe bile + pipeline bile; oprit: servo pe AprilTag + pipeline tag-uri
             if (gamepad1.rightStickButtonWasPressed()) {
                 if (driveToPolen != null && driveToPolen.isActiv()) {
                     driveToPolen.disable();
+                    intake.setLimelightServo(true);
                     if (llBB != null) llBB.modRedTag();
                 } else {
                     try {
@@ -240,10 +249,14 @@ public class teleopBioBuzzRed extends LinearOpMode {
                             driveToPolen.setPoseProvider(() -> localization != null
                                     ? FieldCoords.inStangaJos(localization.getPose()) : null);
                         }
+                        intake.setLimelightServo(false);
                         driveToPolen.enable();
+                        polenEroare = "";
                     } catch (Exception e) {
                         llBB = null;
                         driveToPolen = null;
+                        intake.setLimelightServo(true);
+                        polenEroare = e.toString();
                     }
                 }
             }
@@ -355,7 +368,9 @@ public class teleopBioBuzzRed extends LinearOpMode {
             } else {
                 telemetry.addLine("LOCALIZARE LIPSA");
             }
-            telemetry.addData("PolenSearchDrive", polenActiv);
+            telemetry.addData("L3 = servo Limelight", intake.isLimelightPeTaguri() ? "AprilTag" : "bile");
+            telemetry.addData("R3 = DETECTIE BILE", polenActiv ? "ACTIV" : "oprit");
+            if (!polenEroare.isEmpty()) telemetry.addLine("!! Detectie bile nu a pornit: " + polenEroare);
             if (polenActiv) {
                 telemetry.addData("Polen vizibil / comanda", driveToPolen.bilaVizibila() + " / " + driveToPolen.areComanda());
                 telemetry.addData("Polen fwd/str/turn", "%.2f / %.2f / %.2f",

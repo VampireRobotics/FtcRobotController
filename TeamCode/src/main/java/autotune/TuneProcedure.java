@@ -138,6 +138,7 @@ public abstract class TuneProcedure {
     }
 
     protected void status(String line) {
+        TuneLog.statusLine = "[" + name() + "] " + line; // shown in Panels together with the graph values
         telemetry.addLine("[" + name() + "] " + line);
         telemetry.update();
     }

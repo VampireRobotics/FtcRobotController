@@ -14,8 +14,7 @@ import static com.pedropathing.api.Paths.line;
 import hardwareParts.CalculateTargetRPM;
 import hardwareParts.IntakeBiobuzz;
 import hardwareParts.Sasiu;
-import hardwareParts.ShooterPSV;
-import hardwareParts.turelaodometrieNew;
+import hardwareParts.ShooterPSVRed;
 import localization.PedroLocalization;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
@@ -29,12 +28,9 @@ public class AutoPreloadRed extends OpMode {
     public PedroLocalization pedroLocalizationteleop;
 
     public IntakeBiobuzz intake;
-    public ShooterPSV shooter;
+    public ShooterPSVRed shooter;
     public CalculateTargetRPM calcRpm;
     private PedroLocalization localization;
-
-    // ✅ NEW turret class (like high autos)
-    public turelaodometrieNew turela;
 
     public Sasiu sasiu;
 
@@ -45,6 +41,17 @@ public class AutoPreloadRed extends OpMode {
     public static double offsetx = 0;
     public static double offsety = 0;
 
+    /** Timp maxim pentru drumul pana la pozitia de tragere (s). */
+    public static double DRIVE_TIMEOUT_S = 1.5;
+    /** Cat urca pe secunda tinta shooterului la pornire (RPM/s): fara varf de curent. */
+    public static double SPINUP_RPM_PER_S = 2500;
+    /** Daca shooterul nu ajunge la tinta in atat timp, tragem oricum (s). */
+    public static double SPINUP_TIMEOUT_S = 3.5;
+    /** Cat tine burst-ul (s). */
+    public static double BURST_S = 1.7;
+    /** Cat mai merge shooterul dupa burst, pentru ultima minge (s). */
+    public static double AFTER_BURST_S = 0.3;
+
     // ENTRY FLAG
     private boolean stateEntered = false;
     private boolean arrivedAtShoot = false;
@@ -53,8 +60,9 @@ public class AutoPreloadRed extends OpMode {
     private boolean savedPoseToShared = false;
 
     public enum PathState {
-        PREPARE_SHOOTER,
-        SHOOT_PRELOAD,
+        DRIVE_TO_SHOOT,
+        SPIN_UP,
+        SHOOTING,
         COOL_DOWN_SHOOTER,
         INTERMEDIAR,
         PARKING,
@@ -63,10 +71,10 @@ public class AutoPreloadRed extends OpMode {
     PathState pathState;
 
     // ===== POSES (unchanged) =====
-    private final Pose startPose = FieldCoords.dinStangaJos(57, 133, Math.toRadians(90));
-    private final Pose shootPreload = FieldCoords.dinStangaJos(57, 133, Math.toRadians(90));
-    private final Pose intermediar = FieldCoords.dinStangaJos(84,117,Math.toRadians(90));
-    private final Pose parking = FieldCoords.dinStangaJos(13, 115, Math.toRadians(90));
+    private final Pose startPose = FieldCoords.dinStangaJos(56, 9, Math.toRadians(90));
+    private final Pose shootPreload = FieldCoords.dinStangaJos(56, 9.3, Math.toRadians(90)); // +1 in: path de lungime 0 da eroare
+    private final Pose intermediar = FieldCoords.dinStangaJos(24, 35, Math.toRadians(90));
+    private final Pose parking = FieldCoords.dinStangaJos(9, 93, Math.toRadians(0));
 
     private Path driveShootPreload;
     private Path driveIntermediar;
@@ -75,7 +83,7 @@ public class AutoPreloadRed extends OpMode {
     public void buildPaths() {
         driveShootPreload = line(startPose, shootPreload).linear(startPose, shootPreload);
 
-        driveIntermediar = line(shootPreload, intermediar).linear(shootPreload,intermediar);
+        driveIntermediar = line(shootPreload, intermediar).linear(shootPreload, intermediar);
 
         drivePark = line(intermediar, parking).linear(intermediar, parking);
     }
@@ -103,11 +111,14 @@ public class AutoPreloadRed extends OpMode {
         savedPoseToShared = true;
     }
 
-    // ✅ shooter power ALWAYS from odometry
-    private void applyFixedRPM() {
-        if (shooter != null) {
-            shooter.setTargetRPM(3600);
-        }
+    // RPM + unghi hood din odometrie (ca in teleop), tinta coșului dupa alianta
+    private void updateShooterFromPose() {
+        Pose p = (localization != null && localization.getPose() != null)
+                ? localization.getPose()
+                : follower.pose();
+        if (p == null) return;
+        shooter.updateFromPose(FieldCoords.clampX(p.x()), FieldCoords.clampY(p.y()),
+                Math.toDegrees(p.heading()), true);
     }
 
     public void setPathState(PathState newState) {
@@ -118,61 +129,78 @@ public class AutoPreloadRed extends OpMode {
     }
 
     public void statePathUpdate() {
-        shooter.enableAutoAngle(true);
-
-        // (optional / harmless) dacă turelaodometrieNew nu are targetdegrees, șterge linia
-        // turela.targetdegrees = 138;
-
         switch (pathState) {
 
-            case PREPARE_SHOOTER:
+            case DRIVE_TO_SHOOT:
+                // shooterul e oprit cat timp conducem
                 if (!stateEntered) {
-                    turela.enableSearchOdometrie();
                     follower.follow(driveShootPreload);
                     stateEntered = true;
-                    setPathState(PathState.SHOOT_PRELOAD);
+                }
+                if (!follower.isBusy() || pathTimer.seconds() > DRIVE_TIMEOUT_S) {
+                    setPathState(PathState.SPIN_UP);
                 }
                 break;
 
-            case SHOOT_PRELOAD:
-                if (pathTimer.seconds() > 1.7){ //1.7
+            case SPIN_UP: {
+                if (!stateEntered) {
+                    shooter.on();
+                    shooter.enableAutoAngle(true);
+                    stateEntered = true;
+                }
+                double fullRPM = calcRpm.getRPM();
+                double rampRPM = pathTimer.seconds() * SPINUP_RPM_PER_S;
+                boolean rampDone = rampRPM >= fullRPM;
+                if (!rampDone) shooter.setTargetRPM(rampRPM);
+
+                // TARGET e cel din ciclul anterior, de aceea asteptam si un minim de timp
+                if ((rampDone && pathTimer.seconds() > 0.5 && shooter.ready())
+                        || pathTimer.seconds() > SPINUP_TIMEOUT_S) {
+                    setPathState(PathState.SHOOTING);
+                }
+                break;
+            }
+
+            case SHOOTING:
+                if (!stateEntered) {
+                    // la fel ca right bumper apasat in teleop
+                    intake.shoot();
+                    shooter.beginShootingBurst();
+                    stateEntered = true;
+                }
+                if (pathTimer.seconds() > BURST_S) {
+                    // la fel ca right bumper eliberat in teleop
+                    intake.afterShoot();
+                    intake.rearmTransferDetector();
+                    shooter.endShootingBurst();
                     setPathState(PathState.COOL_DOWN_SHOOTER);
                 }
                 break;
 
             case COOL_DOWN_SHOOTER:
-                if (pathTimer.seconds() > 0.8) {//1
-                    turela.disableSearchOdometrie();
-                    if(pathTimer.seconds() > 0.9) {
-                        setPathState(PathState.INTERMEDIAR);
-                    }
+                if (pathTimer.seconds() > AFTER_BURST_S) {
+                    shooter.off();
+                    setPathState(PathState.INTERMEDIAR);
                 }
                 break;
 
             case INTERMEDIAR:
-                if(!stateEntered) {
+                if (!stateEntered) {
                     follower.follow(driveIntermediar);
-                    if(pathTimer.seconds() > 0.7) {
-                        setPathState(PathState.PARKING);
-                    }
                     stateEntered = true;
+                } else if (!follower.isBusy()) {
+                    setPathState(PathState.PARKING);
                 }
+                break;
 
             case PARKING:
                 if (!stateEntered) {
                     follower.follow(drivePark);
                     stateEntered = true;
                 }
-
-                if (stateEntered && !follower.isBusy()) {
-                    shooter.init();
-                    turela.init();
+                if (!follower.isBusy()) {
                     savePoseToSharedOnce();
                 }
-                break;
-
-            default:
-                telemetry.addLine("Nu merge:D");
                 break;
         }
     }
@@ -180,7 +208,7 @@ public class AutoPreloadRed extends OpMode {
     @Override
     public void init() {
 
-        pathState = PathState.PREPARE_SHOOTER;
+        pathState = PathState.DRIVE_TO_SHOOT;
         pathTimer = new Timer();
         opModeTimer = new Timer();
 
@@ -194,35 +222,14 @@ public class AutoPreloadRed extends OpMode {
         intake = new IntakeBiobuzz(hardwareMap, telemetry);
 
         // ✅ calcRpm + shooter that uses it (like high)
+        CalculateTargetRPM.RPM_MANUAL = 0.0;
+        CalculateTargetRPM.RPM_OFFSET = 0.0;
         calcRpm = new CalculateTargetRPM();
-        shooter = new ShooterPSV(hardwareMap, telemetry, calcRpm);
+        shooter = new ShooterPSVRed(hardwareMap, telemetry, calcRpm);
 
         sasiu = new Sasiu(hardwareMap, telemetry);
 
-        // ✅ NEW turret + calcRpm link + pose provider
-        turela = new turelaodometrieNew(hardwareMap);
-
-        turela.setPoseProvider(new turelaodometrieNew.PoseProvider() {
-            @Override public boolean isReady() {
-                return localization != null && localization.getPose() != null;
-            }
-            @Override public double getHeadingRad() {
-                return localization.getHeadingRad();
-            }
-            @Override public double getX() {
-                Pose p = (localization != null) ? localization.getPose() : null;
-                return (p != null) ? p.x() : 0.0;
-            }
-            @Override public double getY() {
-                Pose p = (localization != null) ? localization.getPose() : null;
-                return (p != null) ? p.y() : 0.0;
-            }
-        });
-
-        shooter.init();
-        shooter.on();                  // keep ON
-        shooter.enableAutoAngle(true); // auto angle ON
-
+        shooter.init(); // oprit pana ajungem la pozitia de tragere
 
         buildPaths();
 
@@ -230,16 +237,12 @@ public class AutoPreloadRed extends OpMode {
         arrivedAtShoot = false;
         savedPoseToShared = false;
 
-        // you can start with turret disabled; state machine enables it when needed
-        turela.disableSearchOdometrie();
-
-        telemetry.addLine("Auto init OK (ODO turret + ODO power)");
+        telemetry.addLine("Auto init OK (fara turela, RPM din odometrie)");
         telemetry.update();
     }
 
     @Override
     public void start() {
-        turela.permiteMotor();
         opModeTimer.reset();
         pathTimer.reset();
         setPathState(pathState);
@@ -248,13 +251,9 @@ public class AutoPreloadRed extends OpMode {
     @Override
     public void loop() {
 
-        follower.update();
-        if (localization != null) localization.update();
+        localization.update(); // face si follower.update(); nu il chema de doua ori pe ciclu
 
-        // ✅ turret updates calcRpm
-        turela.loop();
-
-        applyFixedRPM();
+        updateShooterFromPose();
 
         statePathUpdate();
 

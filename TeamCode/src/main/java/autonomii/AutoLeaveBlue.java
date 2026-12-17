@@ -62,7 +62,7 @@ public class AutoLeaveBlue extends OpMode {
     // ===== POSES (unchanged) =====
     private final Pose startPose = FieldCoords.dinStangaJos(133, 84, Math.toRadians(180));
     //private final Pose intermediar = FieldCoords.dinStangaJos(84,25,Math.toRadians(90));
-    private final Pose parking = FieldCoords.dinStangaJos(130, 26, Math.toRadians(180));
+    private final Pose parking = FieldCoords.dinStangaJos(126, 35, Math.toRadians(180));
     private Path driveIntermediar;
     private Path drivePark;
 
