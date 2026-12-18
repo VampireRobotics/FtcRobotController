@@ -1,6 +1,7 @@
 package autonomii;
 
 import com.acmerobotics.dashboard.config.Config;
+import com.bylazar.configurables.annotations.Configurable;
 import com.pedropathing.math.Pose;
 
 import java.util.List;
@@ -26,6 +27,7 @@ import util.FieldCoords;
  * Folosire: update(pose) in fiecare loop, apoi follower.manual(getForward(), getStrafe(), getTurn()).
  */
 @Config
+@Configurable
 public class ColectorPolenAuto {
 
     // ===== Camera si robot: din CAD (CIORBA DE FASOLE CU CIOLAN v288) =====

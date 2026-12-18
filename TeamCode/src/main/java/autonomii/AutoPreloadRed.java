@@ -1,6 +1,7 @@
 package autonomii;
 
 import com.acmerobotics.dashboard.config.Config;
+import com.bylazar.configurables.annotations.Configurable;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
 import com.pedropathing.paths.Path;
@@ -22,6 +23,7 @@ import util.FieldCoords;
 import util.SharedAutoData;
 
 @Config
+@Configurable
 @Autonomous(name="AutoPreloadRed")
 public class AutoPreloadRed extends OpMode {
 

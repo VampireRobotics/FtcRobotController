@@ -1,6 +1,7 @@
 package hardwareParts;
 
 import com.acmerobotics.dashboard.config.Config;
+import com.bylazar.configurables.annotations.Configurable;
 import com.qualcomm.hardware.limelightvision.LLResult;
 import com.qualcomm.hardware.limelightvision.LLResultTypes;
 import com.qualcomm.hardware.limelightvision.Limelight3A;
@@ -19,6 +20,7 @@ import java.util.concurrent.Executors;
  * Acelasi API ca limelightBB (vezi PolenSource), deci PolenSearchDrive il poate folosi direct.
  */
 @Config
+@Configurable
 public class PolenDetector implements PolenSource {
 
     // ---- pipeline-uri (indexul din UI-ul Limelight) ----

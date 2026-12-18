@@ -1,6 +1,7 @@
 package hardwareParts;
 
 import com.acmerobotics.dashboard.config.Config;
+import com.bylazar.configurables.annotations.Configurable;
 import com.qualcomm.hardware.rev.RevHubOrientationOnRobot;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
@@ -21,6 +22,7 @@ import org.firstinspires.ftc.robotcore.external.matrices.OpenGLMatrix;
 import autotune.GainStore;
 
 @Config
+@Configurable
 public class Sasiu {
 
     // ===== Calibrare (setate de AutoTuneDrive; valorile implicite = comportamentul vechi) =====
@@ -162,7 +164,7 @@ public class Sasiu {
 
     /** Comanda de rotire (unitatea lui "turn" fara scalarea cu speed) care duce robotul spre targetDeg. */
     public double headingTurnPower(double targetDeg) {
-        double err = turelaodometrieNew.wrap180(targetDeg - getHeadingDeg());
+        double err = TurelaBioBuzz.wrap180(targetDeg - getHeadingDeg());
         double ccw = HEADING_KP * err - HEADING_KD * getYawRateDps();
         ccw = Range.clip(ccw, -HEADING_MAX_POWER, HEADING_MAX_POWER);
         return TURN_YAW_SIGN * ccw;

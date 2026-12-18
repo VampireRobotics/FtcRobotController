@@ -26,8 +26,39 @@ import hardwareParts.TurelaBioBuzz;
  * a candidate overshooting by more than RUNAWAY_DEG is stopped and the turret brought back slowly; verification
  * runs at most at TUNE_MAX_POWER; the gain search clamps
  * the power to max(TEST_MAX_POWER, breakaway + TEST_POWER_MARGIN), at most TEST_POWER_CEIL.
+ *
+ * Moduri cu UN SINGUR gain (AutoTune Turret kP / kD / kI / kFF): celelalte raman cum sunt (din cod sau din
+ * fisier), doar gain-ul ales e cautat: SCAN_MULT x valoarea de acum (sau o valoare de pornire daca e 0), apoi
+ * 2 puncte intre cel mai bun si vecinii lui. Costul e pe ce influenteaza gain-ul:
+ *   kP, kD : pasi 15 / 45 grade (timp de asezare, depasire, oscilatii) + sweep lent;
+ *   kI     : la fel, plus eroarea ramasa la oprire cantarita de 3 ori mai mult;
+ *   kFF    : urmarire tinta in miscare (sinus +/-SINE_AMP_DEG, pana la SINE_AMP_DEG*SINE_W grade/s) + sweep.
+ * Se salveaza doar daca cel mai bun candidat trece criteriile; se salveaza toate gain-urile (cel nou + restul).
+ * Modul ALL salveaza kI = 0 (designul lui e PD si asa e verificat); dupa el se poate rula "kI" separat.
  */
 public class TurretTune extends TuneProcedure {
+
+    /** ALL = procedura completa de pana acum; restul = un singur gain. */
+    public enum Mode { ALL, KP, KD, KI, KFF }
+
+    private final Mode mode;
+
+    public TurretTune() { this(Mode.ALL); }
+    public TurretTune(Mode mode) { this.mode = mode; }
+
+    // ---- moduri cu un singur gain ----
+    /** Tinta in miscare pentru kFF: sinus de amplitudine SINE_AMP_DEG si pulsatie SINE_W (rad/s), SINE_S secunde. */
+    public static double SINE_AMP_DEG = 40;
+    public static double SINE_W = 2.5;
+    public static double SINE_S = 5.0;
+    /** kFF trece doar daca eroarea RMS pe sinus e sub atat. */
+    public static double MAX_SINE_RMS_DEG = 8.0;
+    /** kI: ponderea erorii ramase la oprire in cost. */
+    public static double KI_SSE_WEIGHT = 3.0;
+    private static final double[] MULT_KP = {0.5, 0.7, 1.0, 1.4, 2.0};
+    private static final double[] MULT_KD = {0.0, 0.5, 1.0, 1.7, 2.8};
+    private static final double[] MULT_KI = {0.0, 0.25, 0.5, 1.0, 2.0};
+    private static final double[] MULT_KFF = {0.0, 0.5, 1.0, 1.6, 2.5};
 
     /**
      * Garda dura (grade turela): daca turela E sau, franand de acum, AR AJUNGE dincolo de atat, motorul se
@@ -90,14 +121,58 @@ public class TurretTune extends TuneProcedure {
         Runaway(String msg) { super(msg); }
     }
 
-    @Override public String name() { return "Turret"; }
+    @Override public String name() { return mode == Mode.ALL ? "Turret" : "Turret " + gainKey(); }
     @Override public String section() { return GainStore.TURRET_BIOBUZZ; }
+    @Override public String logName() { return mode == Mode.ALL ? section() : section() + "_" + gainKey(); }
 
     @Override public String[] checklist() {
+        String zero = hardwareParts.hbeBiobuzz.isCalibrated()
+                ? "Turret within ~30 deg of straight ahead before INIT (HBE zero calibrated: finds the true 0)"
+                : "Turret pointing STRAIGHT AHEAD before INIT (becomes 0 deg; HBE zero NOT calibrated)";
+        if (mode != Mode.ALL) {
+            return new String[]{
+                    zero,
+                    "Turret free to swing +/-60 deg, cables clear",
+                    String.format("Tunes ONLY %s (now %.6g); the other gains stay as they are. ~1.5-2.5 min",
+                            gainKey(), getGain()),
+                    mode == Mode.KFF ? "The turret will follow a moving target (+/-" + (int) SINE_AMP_DEG + " deg)"
+                            : "Steps to +/-15 and +/-45 deg; a bad candidate is stopped and brought back"};
+        }
         return new String[]{
-                "Turret pointing STRAIGHT AHEAD before INIT (becomes 0 deg)",
+                zero,
                 "Turret free to swing +/-60 deg, cables clear (HBE in the analog port \"absolutehbe\")",
-                "Takes ~2 min; the turret will oscillate a little during the gain search"};
+                "Takes ~2 min; the turret will oscillate a little during the gain search",
+                "Saves kI = 0 (PD design); run \"AutoTune Turret kI\" afterwards if you want an integrator"};
+    }
+
+    private String gainKey() {
+        switch (mode) {
+            case KP: return "kP";
+            case KD: return "kD";
+            case KI: return "kI";
+            case KFF: return "kFF";
+            default: return "all";
+        }
+    }
+
+    private double getGain() {
+        switch (mode) {
+            case KP: return TurelaBioBuzz.kP;
+            case KD: return TurelaBioBuzz.kD;
+            case KI: return TurelaBioBuzz.kI;
+            case KFF: return TurelaBioBuzz.kFF;
+            default: return Double.NaN;
+        }
+    }
+
+    private void setGain(double v) {
+        switch (mode) {
+            case KP: TurelaBioBuzz.kP = v; break;
+            case KD: TurelaBioBuzz.kD = v; break;
+            case KI: TurelaBioBuzz.kI = v; break;
+            case KFF: TurelaBioBuzz.kFF = v; break;
+            default: break;
+        }
     }
 
     @Override protected void setup(HardwareMap hw) {
@@ -121,10 +196,11 @@ public class TurretTune extends TuneProcedure {
         setBulkCaching(LynxModule.BulkCachingMode.AUTO); // ce seteaza TuneRunner pentru celelalte mecanisme
         restoreTestOverrides();
         TurelaBioBuzz.MAX_POWER = oMaxPower;
-        TurelaBioBuzz.kI = oI;
         if (!passed) {
             TurelaBioBuzz.kP = oP; TurelaBioBuzz.kD = oD; TurelaBioBuzz.kFF = oFF; TurelaBioBuzz.kS = oS;
-            TurelaBioBuzz.kBias = oBias;
+            TurelaBioBuzz.kBias = oBias; TurelaBioBuzz.kI = oI;
+        } else if (mode == Mode.ALL) {
+            TurelaBioBuzz.kI = 0; // ALL a verificat (si salvat) controlerul fara integrator
         }
     }
 
@@ -160,6 +236,7 @@ public class TurretTune extends TuneProcedure {
     }
 
     @Override protected Result run() throws InterruptedException {
+        if (mode != Mode.ALL) return runSingle();
         Result r = new Result();
         setBulkCaching(LynxModule.BulkCachingMode.OFF);
 
@@ -211,20 +288,7 @@ public class TurretTune extends TuneProcedure {
 
         // ---------------------------------------------------------- 2. sensor noise at rest
         status("2/5 encoder noise at rest");
-        hold(0.2);
-        List<Double> ns = new ArrayList<>();
-        double tn = now();
-        while (now() - tn < 0.6) {
-            checkActive();
-            double a = angle();
-            ns.add(a);
-            log.put("angle", a).send("noise");
-        }
-        double noiseRms = SysId.std(SysId.toArray(ns));
-        r.info.put("noiseRmsDeg", noiseRms);
-        require(noiseRms <= MAX_NOISE_RMS_DEG, String.format(
-                "turret angle noise at rest %.2f deg rms (> %.1f): analog HBE wiring / ground / power; "
-                        + "the turret cannot hold a position with this sensor", noiseRms, MAX_NOISE_RMS_DEG));
+        double noiseRms = measureNoise(r);
 
         // ---------------------------------------------------------- 3. ultimate-gain search (real loop, P only)
         status("3/5 gain search (the turret will oscillate a little)");
@@ -285,6 +349,7 @@ public class TurretTune extends TuneProcedure {
         GainDesign.PositionPD g = designGains(kuF, tuF, kFFF, kSb, best.params);
         setGains(g);
         r.gains.put("kP", g.kP);
+        r.gains.put("kI", 0.0); // verificat fara integrator
         r.gains.put("kD", g.kD);
         r.gains.put("kFF", g.kFF);
         r.gains.put("kS", g.kS);
@@ -295,6 +360,129 @@ public class TurretTune extends TuneProcedure {
         r.passed = passed = best.eval.pass;
         r.message = best.eval.summary;
         return r;
+    }
+
+    /** Zgomotul unghiului in repaus (grade rms); opreste tune-ul daca e prea mare ca turela sa tina o pozitie. */
+    private double measureNoise(Result r) {
+        hold(0.2);
+        List<Double> ns = new ArrayList<>();
+        double tn = now();
+        while (now() - tn < 0.6) {
+            checkActive();
+            double a = angle();
+            ns.add(a);
+            log.put("angle", a).send("noise");
+        }
+        double noiseRms = SysId.std(SysId.toArray(ns));
+        r.info.put("noiseRmsDeg", noiseRms);
+        require(noiseRms <= MAX_NOISE_RMS_DEG, String.format(
+                "turret angle noise at rest %.2f deg rms (> %.1f): analog HBE wiring / ground / power; "
+                        + "the turret cannot hold a position with this sensor", noiseRms, MAX_NOISE_RMS_DEG));
+        return noiseRms;
+    }
+
+    // ================================================================== un singur gain
+
+    private Result runSingle() {
+        Result r = new Result();
+        setBulkCaching(LynxModule.BulkCachingMode.OFF);
+        String key = gainKey();
+        double v0 = getGain();
+        // fara faza de breakaway: frecarea statica estimata din kS (folosita doar la readucerea dupa un candidat oprit)
+        kSbreakMeasured = Math.max(0.15, Math.min(0.55, TurelaBioBuzz.kS / KS_START_FRAC));
+
+        status("1/3 encoder noise at rest");
+        measureNoise(r);
+        turret.holdAt(0);
+        double ts = now();
+        while (now() - ts < 1.0) { checkActive(); turret.update(null); angleGuard(); }
+
+        double seed;
+        double[] mult;
+        switch (mode) {
+            case KP:  seed = v0 > 0 ? v0 : 0.012;                          mult = MULT_KP;  break;
+            case KD:  seed = v0 > 0 ? v0 : 0.05 * TurelaBioBuzz.kP;        mult = MULT_KD;  break;
+            case KI:  seed = v0 > 0 ? v0 : 1.0 * TurelaBioBuzz.kP;         mult = MULT_KI;  break;
+            default:  seed = v0 > 0 ? v0 : 1.5e-4;                         mult = MULT_KFF; break;
+        }
+
+        List<Double> vals = new ArrayList<>();
+        List<Refiner.Eval> evs = new ArrayList<>();
+        int n = 0, total = mult.length + 2;
+        for (double m : mult) {
+            double v = m * seed;
+            status(String.format("2/3 %s candidate %d/%d: %.6g", key, ++n, total, v));
+            vals.add(v);
+            evs.add(evaluateSingle(v));
+        }
+        // rafinare: intre cel mai bun si fiecare vecin (geometric daca ambele > 0)
+        int bi = bestIndex(vals, evs);
+        List<Double> sorted = new ArrayList<>(vals);
+        java.util.Collections.sort(sorted);
+        int si = sorted.indexOf(vals.get(bi));
+        double bv = vals.get(bi);
+        for (int nb : new int[]{si - 1, si + 1}) {
+            if (nb < 0 || nb >= sorted.size()) continue;
+            double o = sorted.get(nb);
+            double mid = (o > 0 && bv > 0) ? Math.sqrt(o * bv) : (o + bv) / 2;
+            if (vals.contains(mid)) continue;
+            status(String.format("3/3 %s refine %d/%d: %.6g", key, ++n, total, mid));
+            vals.add(mid);
+            evs.add(evaluateSingle(mid));
+        }
+
+        bi = bestIndex(vals, evs);
+        double best = vals.get(bi);
+        Refiner.Eval be = evs.get(bi);
+        setGain(best);
+        turret.holdAt(0);
+
+        // se salveaza TOATE gain-urile (sectiunea din fisier e rescrisa intreaga): cel nou + restul cum sunt
+        r.gains.put("kP", TurelaBioBuzz.kP);
+        r.gains.put("kI", TurelaBioBuzz.kI);
+        r.gains.put("kD", TurelaBioBuzz.kD);
+        r.gains.put("kFF", TurelaBioBuzz.kFF);
+        r.gains.put("kS", TurelaBioBuzz.kS);
+        r.gains.put("kBias", TurelaBioBuzz.kBias);
+        r.info.put(key + "_before", v0);
+        r.info.put(key + "_seed", seed);
+        r.info.put("bestCost", be.cost);
+        r.info.put("evaluations", (double) vals.size());
+        for (int i = 0; i < vals.size(); i++) {
+            r.info.put(String.format("cand%02d_%s", i, key), vals.get(i));
+            r.info.put(String.format("cand%02d_cost", i), evs.get(i).cost);
+        }
+        r.passed = passed = be.pass;
+        r.message = String.format("%s %.6g -> %.6g. %s", key, v0, best, be.summary);
+        return r;
+    }
+
+    /** Cel mai mic cost dintre candidatii care trec; daca niciunul nu trece, cel mai mic cost. */
+    private static int bestIndex(List<Double> vals, List<Refiner.Eval> evs) {
+        int bi = -1;
+        for (int i = 0; i < evs.size(); i++) {
+            if (!evs.get(i).pass) continue;
+            if (bi < 0 || evs.get(i).cost < evs.get(bi).cost) bi = i;
+        }
+        if (bi >= 0) return bi;
+        bi = 0;
+        for (int i = 1; i < evs.size(); i++) if (evs.get(i).cost < evs.get(bi).cost) bi = i;
+        return bi;
+    }
+
+    private Refiner.Eval evaluateSingle(double v) {
+        setGain(v);
+        try {
+            return evaluateCurrent();
+        } catch (Runaway rw) {
+            recoverToZero();
+            Refiner.Eval e = new Refiner.Eval();
+            e.cost = 100;
+            e.pass = false;
+            e.summary = "RUNAWAY " + rw.getMessage() + String.format(" %s=%.6g", gainKey(), v);
+            status("eval STOPPED: " + e.summary);
+            return e;
+        }
     }
 
     private static GainDesign.PositionPD designGains(double ku, double tu, double kff, double kSbreak, double[] p) {
@@ -417,14 +605,24 @@ public class TurretTune extends TuneProcedure {
 
     private Refiner.Eval evaluateSteps(GainDesign.PositionPD g) {
         setGains(g);
+        return evaluateCurrent();
+    }
+
+    /**
+     * Evalueaza controlerul cu gain-urile de ACUM (TurelaBioBuzz statics). Pasii (nu la kFF: in HOLD fara viteza
+     * de tinta kFF nu lucreaza), sweep-ul lent si, la kFF, sinusul. kI: eroarea ramasa la oprire cantareste mai mult.
+     */
+    private Refiner.Eval evaluateCurrent() {
         Refiner.Eval e = new Refiner.Eval();
         e.cost = 0;
         e.pass = true;
         StringBuilder why = new StringBuilder();
         double band = TurelaBioBuzz.DEADBAND_EXIT_DEG;
+        final double kP = TurelaBioBuzz.kP, kD = TurelaBioBuzz.kD, kS = TurelaBioBuzz.kS;
+        final double kI = TurelaBioBuzz.kI, kFF = TurelaBioBuzz.kFF;
 
-        double[] targets = {15, -15, 45, -45, 0};
-        double worstOs = 0, worstSettle = 0;
+        double[] targets = mode == Mode.KFF ? new double[0] : new double[]{15, -15, 45, -45, 0};
+        double worstOs = 0, worstSettle = 0, worstSse = 0;
         for (double target : targets) {
             turret.holdAt(target);
             List<Double> tl = new ArrayList<>(), yl = new ArrayList<>();
@@ -441,19 +639,23 @@ public class TurretTune extends TuneProcedure {
                 tl.add(now() - ts); yl.add(turret.angleDeg);
                 log.put("angle", turret.angleDeg).put("target", target).put("error", turret.errorDeg)
                         .put("power", turret.power).put("vel", turret.turretVelDegS).put("vLimit", turret.speedLimitDegPerS)
-                        .put("kP", g.kP).put("kD", g.kD).put("kS", g.kS).put("encV", turret.voltage)
+                        .put("kP", kP).put("kD", kD).put("kS", kS).put("kI", kI).put("kFF", kFF)
+                        .put("encV", turret.voltage)
                         .put("hbeRaw", turret.hbeRawDeg).put("glitches", turret.glitchCount)
                         .put("sampleMs", turret.sampleMs).send("verify");
             }
             SysId.StepMetrics m = SysId.stepMetrics(SysId.toArray(tl), SysId.toArray(yl), y0, target, band);
             double settle = Double.isNaN(m.settleTime) ? 2.0 : m.settleTime;
-            e.cost += settle + m.overshoot / 5.0 + 0.2 * m.signChanges + m.steadyStateError / 2.0;
+            double sse = Double.isNaN(m.steadyStateError) ? 0 : m.steadyStateError;
+            e.cost += settle + m.overshoot / 5.0 + 0.2 * m.signChanges + sse / 2.0;
+            if (mode == Mode.KI) e.cost += KI_SSE_WEIGHT * sse;
             worstOs = Math.max(worstOs, m.overshoot);
             worstSettle = Math.max(worstSettle, settle);
+            worstSse = Math.max(worstSse, sse);
             if (m.signChanges > 2) { e.pass = false; why.append("oscillation; "); }
         }
 
-        // slow sweep -30 -> +30 at 30 deg/s: tracking quality
+        // slow sweep -30 -> +30 at 30 deg/s: tracking quality (cu viteza tintei, ca in TRACKING)
         turret.holdAt(-30);
         double ts = now();
         while (now() - ts < 1.0) { checkActive(); turret.update(null); angleGuard(); }
@@ -463,7 +665,7 @@ public class TurretTune extends TuneProcedure {
         while (now() - ts < 2.0) {
             checkActive();
             double t = now() - ts;
-            turret.holdAt(-30 + 30 * t);
+            turret.followAt(-30 + 30 * t, 30);
             turret.update(null);
             angleGuard();
             if (t > 0.3 && Math.abs(turret.errorDeg) > RUNAWAY_DEG) {
@@ -476,6 +678,38 @@ public class TurretTune extends TuneProcedure {
         }
         double rms = Math.sqrt(sumSq / Math.max(1, n));
         e.cost += rms / 3.0;
+
+        // kFF: tinta in miscare continua (sinus), cu viteza ei data controlerului
+        double sineRms = Double.NaN;
+        if (mode == Mode.KFF) {
+            turret.holdAt(0);
+            ts = now();
+            while (now() - ts < 0.8) { checkActive(); turret.update(null); angleGuard(); }
+            double sq = 0;
+            int k = 0;
+            ts = now();
+            while (now() - ts < SINE_S) {
+                checkActive();
+                double t = now() - ts;
+                double pos = SINE_AMP_DEG * Math.sin(SINE_W * t);
+                double rate = SINE_AMP_DEG * SINE_W * Math.cos(SINE_W * t);
+                turret.followAt(pos, rate);
+                turret.update(null);
+                angleGuard();
+                if (t > 0.3 && Math.abs(turret.errorDeg) > RUNAWAY_DEG) {
+                    turret.setRawPower(0);
+                    throw new Runaway(String.format("sine error %.0f deg", turret.errorDeg));
+                }
+                if (t > 0.3) { sq += turret.errorDeg * turret.errorDeg; k++; }
+                log.put("angle", turret.angleDeg).put("target", turret.targetDeg).put("error", turret.errorDeg)
+                        .put("power", turret.power).put("vel", turret.turretVelDegS).put("rate", rate)
+                        .put("kFF", kFF).send("sine");
+            }
+            sineRms = Math.sqrt(sq / Math.max(1, k));
+            e.cost += sineRms;
+            if (sineRms > MAX_SINE_RMS_DEG) { e.pass = false; why.append("poor moving-target tracking; "); }
+        }
+
         turret.holdAt(0);
         ts = now();
         while (now() - ts < 0.8) { checkActive(); turret.update(null); angleGuard(); }
@@ -483,8 +717,10 @@ public class TurretTune extends TuneProcedure {
         if (worstOs > MAX_OVERSHOOT_DEG) { e.pass = false; why.append("overshoot; "); }
         if (worstSettle > MAX_SETTLE_S) { e.pass = false; why.append("slow settle; "); }
         if (rms > MAX_SWEEP_RMS_DEG) { e.pass = false; why.append("poor tracking; "); }
-        e.summary = why + String.format("kP=%.4f kD=%.5f kS=%.3f OS=%.1fdeg settle=%.2fs sweepRMS=%.1fdeg",
-                g.kP, g.kD, g.kS, worstOs, worstSettle, rms);
+        e.summary = why + String.format("kP=%.4f kI=%.4f kD=%.5f kFF=%.3g kS=%.3f OS=%.1fdeg settle=%.2fs "
+                        + "SSE=%.2fdeg sweepRMS=%.1fdeg%s",
+                kP, kI, kD, kFF, kS, worstOs, worstSettle, worstSse, rms,
+                Double.isNaN(sineRms) ? "" : String.format(" sineRMS=%.1fdeg", sineRms));
         status(String.format("eval cost=%.2f %s %s", e.cost, e.pass ? "PASS" : "fail", e.summary));
         return e;
     }

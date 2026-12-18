@@ -1,6 +1,7 @@
 package util;
 
 import com.acmerobotics.dashboard.config.Config;
+import com.bylazar.configurables.annotations.Configurable;
 import com.pedropathing.math.Pose;
 
 /**
@@ -18,6 +19,7 @@ import com.pedropathing.math.Pose;
  * face TIP, CELL-ul de sus trece pe partea cealalta, deci tinta e aceeasi in oglinda: (x, -y).
  */
 @Config
+@Configurable
 public class FieldCoords {
 
     public static final double FIELD_SIZE_IN = 144.0;

@@ -101,7 +101,6 @@ public final class TuneRunner {
 
         // apply what was just saved so a following OpMode (or Dashboard) sees it
         GainStore.applyShooter();
-        GainStore.applyTurret();
         GainStore.applyTurretBioBuzz();
         GainStore.applyIntake();
         GainStore.applyTransfer();

@@ -45,6 +45,9 @@ public abstract class TuneProcedure {
     /** Section key in biobuzz_gains.json. */
     public abstract String section();
 
+    /** Log file name prefix (default: the section). */
+    public String logName() { return section(); }
+
     /** What the drive team must check before pressing START. */
     public abstract String[] checklist();
 
@@ -65,7 +68,7 @@ public abstract class TuneProcedure {
     }
 
     final Result execute() throws InterruptedException {
-        log = new TuneLog(section());
+        log = new TuneLog(logName());
         t0Nanos = System.nanoTime();
         try {
             double v = voltage();

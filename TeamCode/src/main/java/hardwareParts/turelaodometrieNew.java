@@ -1,6 +1,7 @@
 package hardwareParts;
 
 import com.acmerobotics.dashboard.config.Config;
+import com.bylazar.configurables.annotations.Configurable;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.HardwareMap;
@@ -24,6 +25,7 @@ import util.SharedAutoData;
  * API-ul public ramane compatibil cu varianta pe servo.
  */
 @Config
+@Configurable
 public class turelaodometrieNew {
 
     // ===== Provider optional (Pose: x,y,heading) =====

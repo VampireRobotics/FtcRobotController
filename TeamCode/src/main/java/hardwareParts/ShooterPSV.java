@@ -3,6 +3,7 @@ package hardwareParts;
 import static androidx.core.math.MathUtils.clamp;
 
 import com.acmerobotics.dashboard.config.Config;
+import com.bylazar.configurables.annotations.Configurable;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
@@ -18,6 +19,7 @@ import java.util.Iterator;
 import autotune.GainStore;
 
 @Config
+@Configurable
 public class ShooterPSV {
 
     // ===== Hardware =====

@@ -8,7 +8,7 @@ import com.qualcomm.robotcore.hardware.DcMotor;
 import hardwareParts.absoluteEncoder;
 
 @TeleOp(name = "Test Absolute Encoder")
-@Disabled
+//@Disabled
 public class testAbsoluteEncoder extends LinearOpMode {
 
     public DcMotor motor1 = null;
@@ -30,7 +30,7 @@ public class testAbsoluteEncoder extends LinearOpMode {
     @Override
     public void runOpMode() {
         absoluteEncoder encoder = new absoluteEncoder(hardwareMap);
-        motor1 = hardwareMap.get(DcMotor.class, "motorIntake");
+        motor1 = hardwareMap.get(DcMotor.class, "motorTurela");
         motor1.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
 
         double targetAngle = 22.0;

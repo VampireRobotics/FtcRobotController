@@ -1,6 +1,7 @@
 package teleOp;
 
 import com.acmerobotics.dashboard.config.Config;
+import com.bylazar.configurables.annotations.Configurable;
 
 import com.pedropathing.math.Pose;
 
@@ -18,6 +19,7 @@ import util.ZoneInterzise;
  * areComanda() -> sasiu.Drive(getForward(), getStrafe(), getTurn()).
  */
 @Config
+@Configurable
 public class PolenSearchDrive {
 
     // ---- urmarire (la fel ca DriveToPolen) ----

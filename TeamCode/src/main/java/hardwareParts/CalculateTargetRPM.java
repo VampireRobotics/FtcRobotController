@@ -1,6 +1,7 @@
 package hardwareParts;
 
 import com.acmerobotics.dashboard.config.Config;
+import com.bylazar.configurables.annotations.Configurable;
 
 import util.FieldCoords;
 
@@ -12,6 +13,7 @@ import util.FieldCoords;
  * (Dist(in), RPM care intra) in tabel, apoi RPM_MANUAL = 0.
  */
 @Config
+@Configurable
 public class CalculateTargetRPM {
     public static double DESCHIDERE_JOS_IN = 54.0;
     public static double DESCHIDERE_SUS_IN = 69.0;
@@ -65,7 +67,7 @@ public class CalculateTargetRPM {
     // filtru (0..1). mai mic = mai smooth
     private double alpha = 0.8;
 
-    // ===== update chemat din turelaodometrieNew.loop() =====
+    // ===== update chemat din opmode, cu pozitia robotului =====
     public void updateFromTurela(double x, double y, double headingDeg) {
         this.xTP = x;
         this.yTP = y;

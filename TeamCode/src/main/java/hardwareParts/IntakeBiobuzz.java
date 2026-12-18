@@ -2,6 +2,7 @@ package hardwareParts;
 
 import com.acmerobotics.dashboard.FtcDashboard;
 import com.acmerobotics.dashboard.config.Config;
+import com.bylazar.configurables.annotations.Configurable;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
@@ -16,6 +17,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
 import autotune.GainStore;
 
 @Config
+@Configurable
 public class  IntakeBiobuzz {
 
     public DcMotorEx motorIntake;
@@ -43,9 +45,9 @@ public class  IntakeBiobuzz {
     public boolean isLimelightPeTaguri() { return llPeTaguri; }
     public Servo servoFlower;
     /** false = servoul de floare NU primeste nicio comanda (nici in init, nici in teleop). Pune true doar cand ansamblul e montat corect. */
-    public static boolean FLOWER_ENABLED = false;
-    public static final double FLOWER_DOWN = 0.0;
-    public static final double FLOWER_UP   = 0.35;
+    public static boolean FLOWER_ENABLED = true;
+    public static final double FLOWER_DOWN = 1.0;
+    public static final double FLOWER_UP   = 0.5;
     public static double STOPPER_BLOCAT  = 0.175;
     public static double STOPPER_DESCHIS = 0;
     public static double Ll_apriltag = 0.82;
@@ -98,7 +100,7 @@ public class  IntakeBiobuzz {
         GainStore.applyTransfer();
         applyTransferPIDF();
 
-        if (FLOWER_ENABLED) servoFlower.setPosition(FLOWER_UP);
+        if (FLOWER_ENABLED) servoFlower.setPosition(FLOWER_DOWN);
         servoll.setPosition(Ll_apriltag);
         llPeTaguri = true;
         flowerIsDown = false;

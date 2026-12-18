@@ -1,8 +1,10 @@
 package hardwareParts;
 
 import com.acmerobotics.dashboard.config.Config;
+import com.bylazar.configurables.annotations.Configurable;
 
 @Config
+@Configurable
 public class CalculateTargetPower {
 
     // ===== valori primite din turela =====
@@ -34,7 +36,7 @@ public class CalculateTargetPower {
             0.434, 0.438, 0.514, 0.524, 0.532, 0.564 , 0.587, 0.598, 0.63, 0.653, 0.665, 0.676
     };
 
-    // ===== update chemat din turelaodometrieNew.loop() =====
+    // ===== update chemat din opmode, cu pozitia robotului =====
     public void updateFromTurela(double x, double y, double headingDeg) {
         this.xTP = x;
         this.yTP = y;

@@ -1,6 +1,7 @@
 package autonomii;
 
 import com.acmerobotics.dashboard.config.Config;
+import com.bylazar.configurables.annotations.Configurable;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
 import com.pedropathing.paths.Path;
@@ -15,7 +16,7 @@ import hardwareParts.CalculateTargetRPM;
 import hardwareParts.IntakeBiobuzz;
 import hardwareParts.Sasiu;
 import hardwareParts.ShooterPSV;
-import hardwareParts.turelaodometrieNew;
+import hardwareParts.TurelaBioBuzz;
 import localization.PedroLocalization;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
@@ -23,6 +24,7 @@ import util.FieldCoords;
 import util.SharedAutoData;
 
 @Config
+@Configurable
 @Autonomous(name="AutoLeaveRed")
 public class AutoLeaveRed extends OpMode {
 
@@ -34,7 +36,7 @@ public class AutoLeaveRed extends OpMode {
     private PedroLocalization localization;
 
     // ✅ NEW turret class (like high autos)
-    public turelaodometrieNew turela;
+    public TurelaBioBuzz turela;
 
     public Sasiu sasiu;
 
@@ -112,7 +114,7 @@ public class AutoLeaveRed extends OpMode {
     public void statePathUpdate() {
         shooter.enableAutoAngle(true);
 
-        // (optional / harmless) dacă turelaodometrieNew nu are targetdegrees, șterge linia
+        // (optional / harmless)
         // turela.targetdegrees = 138;
 
         switch (pathState) {
@@ -134,7 +136,7 @@ public class AutoLeaveRed extends OpMode {
 
                 if (stateEntered && !follower.isBusy()) {
                     shooter.init();
-                    turela.init();
+                    turela.returnToZero();
                     savePoseToSharedOnce();
                 }
                 break;
@@ -168,24 +170,8 @@ public class AutoLeaveRed extends OpMode {
         sasiu = new Sasiu(hardwareMap, telemetry);
 
         // ✅ NEW turret + calcRpm link + pose provider
-        turela = new turelaodometrieNew(hardwareMap);
+        turela = new TurelaBioBuzz(hardwareMap);
 
-        turela.setPoseProvider(new turelaodometrieNew.PoseProvider() {
-            @Override public boolean isReady() {
-                return localization != null && localization.getPose() != null;
-            }
-            @Override public double getHeadingRad() {
-                return localization.getHeadingRad();
-            }
-            @Override public double getX() {
-                Pose p = (localization != null) ? localization.getPose() : null;
-                return (p != null) ? p.x() : 0.0;
-            }
-            @Override public double getY() {
-                Pose p = (localization != null) ? localization.getPose() : null;
-                return (p != null) ? p.y() : 0.0;
-            }
-        });
 
         shooter.init();
         shooter.on();                  // keep ON
@@ -199,7 +185,7 @@ public class AutoLeaveRed extends OpMode {
         savedPoseToShared = false;
 
         // you can start with turret disabled; state machine enables it when needed
-        turela.disableSearchOdometrie();
+        turela.stopTracking();
 
         telemetry.addLine("Auto init OK (ODO turret + ODO power)");
         telemetry.update();
@@ -207,7 +193,6 @@ public class AutoLeaveRed extends OpMode {
 
     @Override
     public void start() {
-        turela.permiteMotor();
         opModeTimer.reset();
         pathTimer.reset();
         setPathState(pathState);
@@ -220,7 +205,7 @@ public class AutoLeaveRed extends OpMode {
         if (localization != null) localization.update();
 
         // ✅ turret updates calcRpm
-        turela.loop();
+        turela.update(localization != null ? localization.getPose() : null);
 
         applyFixedRPM();
 

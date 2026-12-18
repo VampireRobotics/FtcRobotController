@@ -1,6 +1,7 @@
 package autonomii;
 
 import com.acmerobotics.dashboard.config.Config;
+import com.bylazar.configurables.annotations.Configurable;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
 import com.pedropathing.paths.Path;
@@ -16,12 +17,14 @@ import hardwareParts.CalculateTargetPower;
 import hardwareParts.IntakeBiobuzz;
 import hardwareParts.Sasiu;
 import hardwareParts.ShooterPIDPower;
-import hardwareParts.turelaodometrieNew;
+import hardwareParts.CalculateTargetRPM;
+import hardwareParts.TurelaBioBuzz;
 import localization.PedroLocalization;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 import util.SharedAutoData;
 
 @Config
+@Configurable
 @Disabled
 @Autonomous(name="AutoLowStartBlue15")
 public class AutoLowStartBlue15 extends OpMode {
@@ -34,7 +37,7 @@ public class AutoLowStartBlue15 extends OpMode {
     private PedroLocalization localization;
 
     // ✅ NEW turret class (like high autos)
-    public turelaodometrieNew turela;
+    public TurelaBioBuzz turela;
 
     public Sasiu sasiu;
 
@@ -236,14 +239,14 @@ public class AutoLowStartBlue15 extends OpMode {
     public void statePathUpdate() {
         shooter.enableAutoAngle(true);
 
-        // (optional / harmless) dacă turelaodometrieNew nu are targetdegrees, șterge linia
+        // (optional / harmless)
         // turela.targetdegrees = 138;
 
         switch (pathState) {
 
             case PREPARE_SHOOTER:
                 if (!stateEntered) {
-                    turela.enableSearchOdometrie();
+                    turela.startTracking();
                     follower.follow(driveShootPreload);
                     stateEntered = true;
                     setPathState(PathState.SHOOT_PRELOAD);
@@ -258,7 +261,7 @@ public class AutoLowStartBlue15 extends OpMode {
 
             case COOL_DOWN_SHOOTER:
                 if (pathTimer.seconds() > 0.8) {//1
-                    turela.disableSearchOdometrie();
+                    turela.stopTracking();
                     if(pathTimer.seconds() > 0.9) {
                         setPathState(PathState.INTAKEMIJ);
                     }
@@ -317,7 +320,7 @@ public class AutoLowStartBlue15 extends OpMode {
             case INTAKEMIJ_SHOOTPOS:
                 if (!stateEntered) {
                     intake.intake_reverse(500);
-                    turela.enableSearchOdometrie();
+                    turela.startTracking();
                     setMaxPower(1.0);
                     follower.follow(driveIntakeMijShootPos);
                     stateEntered = true;
@@ -336,7 +339,7 @@ public class AutoLowStartBlue15 extends OpMode {
 
             case COOL_DOWN_SHOOTER3:
                 if (pathTimer.seconds() > 0.7) {
-                    turela.disableSearchOdometrie();
+                    turela.stopTracking();
                     if(pathTimer.seconds() > 0.9) {
                         setPathState(PathState.DRIVE_GATE1);
                     }
@@ -386,7 +389,7 @@ public class AutoLowStartBlue15 extends OpMode {
 //            case INTAKELOW_SHOOTPOS:
 //                if (!stateEntered) {
 //                    intake.intake_reverse(500);
-//                    turela.enableSearchOdometrie();
+//                    turela.startTracking();
 //                    sortator.shootPosition();
 //                    setMaxPower(1.0);
 //                    follower.follow(driveIntakeLowShootPos);
@@ -407,7 +410,7 @@ public class AutoLowStartBlue15 extends OpMode {
 //
 //            case COOL_DOWN_SHOOTER4:
 //                if (pathTimer.seconds() > 0.3) {
-//                    turela.disableSearchOdometrie();
+//                    turela.stopTracking();
 //                    sortator.stop();
 //                    sortator.home();
 //                    setPathState(PathState.PARKING);
@@ -445,7 +448,7 @@ public class AutoLowStartBlue15 extends OpMode {
             case DRIVE_GATE_SHOOTPOS:
                 if (!stateEntered) {
                     intake.intake_reverse(500);
-                    turela.enableSearchOdometrie();
+                    turela.startTracking();
                     setMaxPower(1.0);
                     follower.follow(driveGateIntakeShootPos);
                     stateEntered = true;
@@ -464,7 +467,7 @@ public class AutoLowStartBlue15 extends OpMode {
 
             case COOL_DOWN_SHOOTER4:
                 if (pathTimer.seconds() > 0.8) {
-                    turela.disableSearchOdometrie();
+                    turela.stopTracking();
                     if(pathTimer.seconds() > 0.9) {
                         setPathState(PathState.DRIVE_GATE3);
                     }
@@ -503,7 +506,7 @@ public class AutoLowStartBlue15 extends OpMode {
             case DRIVE_GATE_SHOOTPOS2:
                 if (!stateEntered) {
                     intake.intake_reverse(500);
-                    turela.enableSearchOdometrie();
+                    turela.startTracking();
                     setMaxPower(1.0);
                     follower.follow(driveGateIntakeShootPos2);
                     stateEntered = true;
@@ -522,7 +525,7 @@ public class AutoLowStartBlue15 extends OpMode {
 
             case COOL_DOWN_SHOOTER5:
                 if (pathTimer.seconds() > 0.8) {
-                    turela.disableSearchOdometrie();
+                    turela.stopTracking();
                     if(pathTimer.seconds() > 0.9) {
                         setPathState(PathState.INTAKEPRIM);
                     }
@@ -558,7 +561,7 @@ public class AutoLowStartBlue15 extends OpMode {
             case INTAKEPRIM_SHOOTPOS:
                 if (!stateEntered) {
                     intake.intake_reverse(500);
-                    turela.enableSearchOdometrie();
+                    turela.startTracking();
                     setMaxPower(0.9);
                     follower.follow(driveIntakePrimShootPos);
                     stateEntered = true;
@@ -577,7 +580,7 @@ public class AutoLowStartBlue15 extends OpMode {
 
             case COOL_DOWN_SHOOTER2:
                 if (pathTimer.seconds() > 0.8) {
-                    turela.disableSearchOdometrie();
+                    turela.stopTracking();
                     if(pathTimer.seconds() > 0.9) {
                         setPathState(PathState.PARKING);
                     }
@@ -593,7 +596,7 @@ public class AutoLowStartBlue15 extends OpMode {
 
                 if (stateEntered && !follower.isBusy()) {
                     shooter.init();
-                    turela.init();
+                    turela.returnToZero();
                     savePoseToSharedOnce();
                 }
                 break;
@@ -626,30 +629,8 @@ public class AutoLowStartBlue15 extends OpMode {
 
         sasiu = new Sasiu(hardwareMap, telemetry);
 
-        // ✅ NEW turret + calcRpm link + pose provider
-        turela = new turelaodometrieNew(hardwareMap);
-        turela.setCalculateTargetPower(calcPower);
-
-        turela.setPoseProvider(new turelaodometrieNew.PoseProvider() {
-            @Override public boolean isReady() {
-                return localization != null && localization.getPose() != null;
-            }
-            @Override public double getHeadingRad() {
-                return localization.getHeadingRad();
-            }
-            @Override public double getX() {
-                Pose p = (localization != null) ? localization.getPose() : null;
-                return (p != null) ? p.x() : 0.0;
-            }
-            @Override public double getY() {
-                Pose p = (localization != null) ? localization.getPose() : null;
-                return (p != null) ? p.y() : 0.0;
-            }
-        });
-
-        // ✅ set target like high/teleop
-        turela.targetx = TARGET_X_BLUE;
-        turela.targety = TARGET_Y_BLUE;
+        turela = new TurelaBioBuzz(hardwareMap);
+        turela.setTarget(TARGET_X_BLUE, TARGET_Y_BLUE);
 
         shooter.init();
         shooter.on();                  // keep ON
@@ -665,7 +646,7 @@ public class AutoLowStartBlue15 extends OpMode {
         savedPoseToShared = false;
 
         // you can start with turret disabled; state machine enables it when needed
-        turela.disableSearchOdometrie();
+        turela.stopTracking();
 
         telemetry.addLine("Auto init OK (ODO turret + ODO power)");
         telemetry.update();
@@ -673,7 +654,6 @@ public class AutoLowStartBlue15 extends OpMode {
 
     @Override
     public void start() {
-        turela.permiteMotor();
         opModeTimer.reset();
         pathTimer.reset();
         setPathState(pathState);
@@ -685,8 +665,15 @@ public class AutoLowStartBlue15 extends OpMode {
         follower.update();
         if (localization != null) localization.update();
 
-        // ✅ turret updates calcRpm
-        turela.loop();
+        Pose pTurela = localization != null ? localization.getPose() : null;
+        turela.update(pTurela);
+        // calcPower era actualizat din turelaodometrieNew.loop(); acum direct din pozitie
+        if (pTurela != null) {
+            double h = TurelaBioBuzz.wrap360(Math.toDegrees(pTurela.heading()));
+            calcPower.updateFromTurela(CalculateTargetRPM.shooterX(pTurela.x(), pTurela.y(), h),
+                    CalculateTargetRPM.shooterY(pTurela.x(), pTurela.y(), h), h);
+            calcPower.updateTarget(TARGET_X_BLUE, TARGET_Y_BLUE);
+        }
 
         applyFixedPower();
 

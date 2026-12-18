@@ -18,6 +18,7 @@ import hardwareParts.IntakeBiobuzz;
 import hardwareParts.Sasiu;
 import hardwareParts.ShooterPSV;
 import hardwareParts.TurelaBioBuzz;
+import hardwareParts.hbeBiobuzz;
 import hardwareParts.turelaodometrieNew;
 
 /**
@@ -35,6 +36,7 @@ public final class GainStore {
     public static final String SHOOTER = "shooter";
     public static final String TURRET = "turret";
     public static final String TURRET_HOME = "turret_home";
+    public static final String HBE_ZERO = "hbeZero";
     /** Gainurile controlerului nou (TurelaBioBuzz); "turret" ramane pentru turelaodometrieNew. */
     public static final String TURRET_BIOBUZZ = "turretBioBuzz";
     public static final String INTAKE = "intake";
@@ -206,6 +208,29 @@ public final class GainStore {
             save(TURRET_HOME, gains, null, 0.0);
         } catch (IOException e) {
             // log silentios — nu crapa robotul
+        }
+    }
+
+    /** Zero-ul nostru al HBE fata de cel din fabrica, salvat de CalibrareZeroHBE. Reincarcat la fiecare constructie. */
+    public static void applyHbeZero() {
+        Map<String, Double> g = gains(HBE_ZERO);
+        if (g == null) return;
+        Double val = g.get("zeroOffsetDeg");
+        if (val != null && !Double.isNaN(val)) {
+            hbeBiobuzz.ZERO_OFFSET_DEG = val;
+            hbeBiobuzz.ZERO_CALIBRATED = true;
+        }
+    }
+
+    /** Salveaza unghiul din fabrica al HBE la care turela e la 0. Intoarce false daca scrierea a esuat. */
+    public static boolean saveHbeZero(double zeroOffsetDeg) {
+        try {
+            Map<String, Double> gains = new HashMap<>();
+            gains.put("zeroOffsetDeg", zeroOffsetDeg);
+            save(HBE_ZERO, gains, null, 0.0);
+            return true;
+        } catch (IOException e) {
+            return false;
         }
     }
 

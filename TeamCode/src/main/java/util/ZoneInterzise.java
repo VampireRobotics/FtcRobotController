@@ -1,6 +1,7 @@
 package util;
 
 import com.acmerobotics.dashboard.config.Config;
+import com.bylazar.configurables.annotations.Configurable;
 
 /**
  * Zone de pe teren (coordonate PedroPathing, inch) pe care robotul NU trebuie sa le atinga:
@@ -10,6 +11,7 @@ import com.acmerobotics.dashboard.config.Config;
  * una din zone (marite cu MARGINE_IN ca sa tinem cont de latimea robotului).
  */
 @Config
+@Configurable
 public class ZoneInterzise {
 
     public static boolean ENABLED = true;

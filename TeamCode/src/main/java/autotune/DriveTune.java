@@ -9,7 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import hardwareParts.Sasiu;
-import hardwareParts.turelaodometrieNew;
+import hardwareParts.TurelaBioBuzz;
 
 /**
  * TeleOp drivetrain calibration for {@link Sasiu} (independent of Pedro), using the Control Hub IMU.
@@ -220,11 +220,11 @@ public class DriveTune extends TuneProcedure {
             double target = h0 + off;
             sasiu.holdHeading(target);
             List<Double> tl = new ArrayList<>(), yl = new ArrayList<>();
-            double y0 = turelaodometrieNew.wrap180(sasiu.getHeadingDeg() - h0), ts = now();
+            double y0 = TurelaBioBuzz.wrap180(sasiu.getHeadingDeg() - h0), ts = now();
             while (now() - ts < 1.5) {
                 checkActive();
                 sasiu.Drive(0, 0, 0);
-                double rel = turelaodometrieNew.wrap180(sasiu.getHeadingDeg() - h0);
+                double rel = TurelaBioBuzz.wrap180(sasiu.getHeadingDeg() - h0);
                 tl.add(now() - ts); yl.add(rel);
                 log.put("heading", rel).put("target", off).put("kP", g.kP).put("kD", g.kD).send("verify");
             }

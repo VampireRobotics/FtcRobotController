@@ -1,6 +1,7 @@
 package autonomii;
 
 import com.acmerobotics.dashboard.config.Config;
+import com.bylazar.configurables.annotations.Configurable;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
 import com.pedropathing.paths.Path;
@@ -15,7 +16,7 @@ import hardwareParts.IntakeBiobuzz;
 import hardwareParts.Sasiu;
 import hardwareParts.ShooterPSV;
 import hardwareParts.limelightBB;
-import hardwareParts.turelaodometrieNew;
+import hardwareParts.TurelaBioBuzz;
 import localization.PedroLocalization;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 import util.FieldCoords;
@@ -30,6 +31,7 @@ import util.SharedAutoData;
  * Un buget de timp garanteaza ca ajunge la parcare (AUTO = 30 s).
  */
 @Config
+@Configurable
 @Autonomous(name="AutoBioBuzzBlue")
 public class AutoBioBuzzBlue extends OpMode {
 
@@ -40,7 +42,7 @@ public class AutoBioBuzzBlue extends OpMode {
     public CalculateTargetRPM calcRPM;
     private PedroLocalization localization;
 
-    public turelaodometrieNew turela;
+    public TurelaBioBuzz turela;
 
     public Sasiu sasiu;
 
@@ -177,13 +179,13 @@ public class AutoBioBuzzBlue extends OpMode {
 
     private void pornesteShooter() {
         if (!shooter.on) shooter.on();
-        turela.enableSearchOdometrie();
+        turela.startTracking();
     }
 
     /** Flywheel-ul si turela nu consuma cat timp nu aruncam. */
     private void opresteShooter() {
         if (shooter.on) shooter.off();
-        turela.disableSearchOdometrie();
+        turela.stopTracking();
     }
 
     private void mergiLaParcare() {
@@ -267,7 +269,7 @@ public class AutoBioBuzzBlue extends OpMode {
                 }
                 if (!follower.isBusy()) {
                     shooter.init();
-                    turela.init();
+                    turela.returnToZero();
                     savePoseToSharedOnce();
                     setPathState(PathState.DONE);
                 }
@@ -302,28 +304,8 @@ public class AutoBioBuzzBlue extends OpMode {
         sasiu = new Sasiu(hardwareMap, telemetry);
 
         // turela + pose provider
-        turela = new turelaodometrieNew(hardwareMap);
-        // la initul autonomiei turela e drept in fata; zero-ul ramane valabil si in teleop
-        turela.setZeroAici();
-        SharedAutoData.turretZeroDeg = turela.getEncoderZeroDeg();
-        SharedAutoData.hasTurretZero = true;
+        turela = new TurelaBioBuzz(hardwareMap);
 
-        turela.setPoseProvider(new turelaodometrieNew.PoseProvider() {
-            @Override public boolean isReady() {
-                return localization != null && localization.getPose() != null;
-            }
-            @Override public double getHeadingRad() {
-                return localization.getHeadingRad();
-            }
-            @Override public double getX() {
-                Pose p = (localization != null) ? localization.getPose() : null;
-                return (p != null) ? p.x() : 0.0;
-            }
-            @Override public double getY() {
-                Pose p = (localization != null) ? localization.getPose() : null;
-                return (p != null) ? p.y() : 0.0;
-            }
-        });
 
         // Limelight pe pipeline-ul de bile inca de la init: nu pierdem timp cu schimbarea in meci
         strangePolen = STRANGE_POLEN;
@@ -350,7 +332,7 @@ public class AutoBioBuzzBlue extends OpMode {
         stateEntered = false;
         savedPoseToShared = false;
 
-        turela.disableSearchOdometrie();
+        turela.stopTracking();
 
         localization.update();
         updateShooterFromPose();
@@ -367,7 +349,6 @@ public class AutoBioBuzzBlue extends OpMode {
 
     @Override
     public void start() {
-        turela.permiteMotor();
         opModeTimer.reset();
         pathTimer.reset();
         setPathState(pathState);
@@ -380,7 +361,7 @@ public class AutoBioBuzzBlue extends OpMode {
         if (localization != null) localization.update();
 
         updateShooterFromPose();
-        turela.loop();
+        turela.update(localization != null ? localization.getPose() : null);
 
         statePathUpdate();
 

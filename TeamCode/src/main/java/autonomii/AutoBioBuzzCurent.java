@@ -1,6 +1,7 @@
 package autonomii;
 
 import com.acmerobotics.dashboard.config.Config;
+import com.bylazar.configurables.annotations.Configurable;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
 import com.pedropathing.paths.Path;
@@ -17,7 +18,7 @@ import hardwareParts.IntakeBiobuzz;
 import hardwareParts.IntakeCurrentDetector;
 import hardwareParts.ShooterPSV;
 import hardwareParts.limelightBB;
-import hardwareParts.turelaodometrieNew;
+import hardwareParts.TurelaBioBuzz;
 import localization.PedroLocalization;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 import util.FieldCoords;
@@ -38,6 +39,7 @@ import util.SharedAutoData;
  * TODO echipa: SHOOT_POSE si FALLBACK_WAYPOINTS sunt placeholdere; FULL_AMPS se calibreaza pe robot.
  */
 @Config
+@Configurable
 @Autonomous(name = "AutoBioBuzzCurent")
 public class AutoBioBuzzCurent extends OpMode {
 
@@ -104,7 +106,7 @@ public class AutoBioBuzzCurent extends OpMode {
     private ShooterPSV shooter;
     private CalculateTargetRPM calcRPM;
     private PedroLocalization localization;
-    private turelaodometrieNew turela;
+    private TurelaBioBuzz turela;
     private Follower follower;
     private Timer pathTimer, opModeTimer;
 
@@ -174,12 +176,12 @@ public class AutoBioBuzzCurent extends OpMode {
 
     private void pornesteShooter() {
         if (!shooter.on) shooter.on();
-        turela.enableSearchOdometrie();
+        turela.startTracking();
     }
 
     private void opresteShooter() {
         if (shooter.on) shooter.off();
-        turela.disableSearchOdometrie();
+        turela.stopTracking();
     }
 
     /** Asteapta turatia (cu limita), apoi alimenteaza TIMP_ALIMENTARE_S. true cand a terminat. */
@@ -399,7 +401,7 @@ public class AutoBioBuzzCurent extends OpMode {
                 }
                 if (!follower.isBusy()) {
                     shooter.init();
-                    turela.init();
+                    turela.returnToZero();
                     savePoseToSharedOnce();
                     setPathState(PathState.DONE);
                 }
@@ -432,24 +434,7 @@ public class AutoBioBuzzCurent extends OpMode {
         CalculateTargetRPM.ALIANTA_ALBASTRA = true;
         shooter = new ShooterPSV(hardwareMap, telemetry, calcRPM);
 
-        turela = new turelaodometrieNew(hardwareMap);
-        turela.setZeroAici();
-        SharedAutoData.turretZeroDeg = turela.getEncoderZeroDeg();
-        SharedAutoData.hasTurretZero = true;
-        turela.setPoseProvider(new turelaodometrieNew.PoseProvider() {
-            @Override public boolean isReady() {
-                return localization != null && localization.getPose() != null;
-            }
-            @Override public double getHeadingRad() { return localization.getHeadingRad(); }
-            @Override public double getX() {
-                Pose p = (localization != null) ? localization.getPose() : null;
-                return (p != null) ? p.x() : 0.0;
-            }
-            @Override public double getY() {
-                Pose p = (localization != null) ? localization.getPose() : null;
-                return (p != null) ? p.y() : 0.0;
-            }
-        });
+        turela = new TurelaBioBuzz(hardwareMap);
 
         strangePolen = STRANGE_POLEN;
         if (strangePolen) {
@@ -471,7 +456,7 @@ public class AutoBioBuzzCurent extends OpMode {
 
         stateEntered = false;
         savedPoseToShared = false;
-        turela.disableSearchOdometrie();
+        turela.stopTracking();
 
         localization.update();
         updateShooterFromPose();
@@ -487,7 +472,6 @@ public class AutoBioBuzzCurent extends OpMode {
 
     @Override
     public void start() {
-        turela.permiteMotor();
         opModeTimer.reset();
         pathTimer.reset();
         setPathState(pathState);
@@ -500,7 +484,7 @@ public class AutoBioBuzzCurent extends OpMode {
         if (localization != null) localization.update();
 
         updateShooterFromPose();
-        turela.loop();
+        turela.update(localization != null ? localization.getPose() : null);
 
         statePathUpdate();
 

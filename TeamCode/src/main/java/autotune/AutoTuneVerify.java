@@ -2,6 +2,7 @@ package autotune;
 
 import com.acmerobotics.dashboard.FtcDashboard;
 import com.acmerobotics.dashboard.config.Config;
+import com.bylazar.configurables.annotations.Configurable;
 import com.acmerobotics.dashboard.telemetry.TelemetryPacket;
 import com.bylazar.telemetry.PanelsTelemetry;
 import com.bylazar.telemetry.TelemetryManager;
@@ -12,7 +13,7 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
 import hardwareParts.IntakeBiobuzz;
 import hardwareParts.ShooterPSV;
-import hardwareParts.turelaodometrieNew;
+import hardwareParts.TurelaBioBuzz;
 
 /**
  * Hands-on check of the loaded gains, with live graphs in Panels (Graph tab) and FTC Dashboard:
@@ -22,6 +23,7 @@ import hardwareParts.turelaodometrieNew;
  */
 //@Disabled
 @Config
+@Configurable
 @TeleOp(name = "AutoTune Verify", group = "AutoTune")
 public class AutoTuneVerify extends LinearOpMode {
 
@@ -31,20 +33,19 @@ public class AutoTuneVerify extends LinearOpMode {
     @Override
     public void runOpMode() {
         for (LynxModule hub : hardwareMap.getAll(LynxModule.class)) {
-            hub.setBulkCachingMode(LynxModule.BulkCachingMode.AUTO);
+            // OFF, nu AUTO: HBE-ul turelei e citit de thread-ul TurelaBioBuzz, iar cache-ul AUTO dadea valori vechi
+            hub.setBulkCachingMode(LynxModule.BulkCachingMode.OFF);
         }
         ShooterPSV shooter = new ShooterPSV(hardwareMap, telemetry, null);
-        turelaodometrieNew turret = new turelaodometrieNew(hardwareMap);
+        TurelaBioBuzz turret = new TurelaBioBuzz(hardwareMap);
         IntakeBiobuzz intake = new IntakeBiobuzz(hardwareMap, telemetry);
-        turret.init();
-        turret.enableTurelaFixa();
-        turelaodometrieNew.FIXA_REL_DEG = 0;
+        turret.init(); // pozitia de acum = 0, tinuta cu PIDF (HOLD)
+        double turretTarget = 0;
 
         telemetry.addLine("Turret must point straight ahead now (becomes 0).");
         telemetry.addLine("Gains file: " + GainStore.file().getAbsolutePath());
         telemetry.update();
         waitForStart();
-        turret.permiteMotor();
 
         boolean shooterOn = false;
         while (opModeIsActive()) {
@@ -56,23 +57,23 @@ public class AutoTuneVerify extends LinearOpMode {
                 if (!shooterOn) { shooter.on(); shooterOn = true; }
                 shooter.setTargetRPM(gamepad1.a ? VERIFY_RPM : 0.6 * VERIFY_RPM);
             }
-            if (gamepad1.dpad_left) turelaodometrieNew.FIXA_REL_DEG = 30;
-            if (gamepad1.dpad_right) turelaodometrieNew.FIXA_REL_DEG = -30;
-            if (gamepad1.dpad_up) turelaodometrieNew.FIXA_REL_DEG = 0;
+            if (gamepad1.dpad_left && turretTarget != 30) { turretTarget = 30; turret.holdAt(turretTarget); }
+            if (gamepad1.dpad_right && turretTarget != -30) { turretTarget = -30; turret.holdAt(turretTarget); }
+            if (gamepad1.dpad_up && turretTarget != 0) { turretTarget = 0; turret.holdAt(turretTarget); }
             if (gamepad1.right_bumper) intake.setTransferRPM(VERIFY_TRANSFER_RPM);
             else intake.stopTransfer();
 
             shooter.read();
             shooter.update();
             shooter.write();
-            turret.loop();
+            turret.update(null);
 
             TelemetryPacket p = new TelemetryPacket();
             p.put("shooter/target", shooter.TARGET);
             p.put("shooter/rpm", shooter.wheelVelocityRPM);
             p.put("shooter/power", shooter.POWER);
-            p.put("turret/target", turelaodometrieNew.FIXA_REL_DEG);
-            p.put("turret/angle", turret.currentRelDeg);
+            p.put("turret/target", turretTarget);
+            p.put("turret/angle", turret.angleDeg);
             p.put("turret/power", turret.power);
             p.put("transfer/target", intake.targetTransferRPM);
             p.put("transfer/rpm", intake.getTransferRPM());
@@ -85,8 +86,8 @@ public class AutoTuneVerify extends LinearOpMode {
                 graph(pt, "shooter/target", shooter.TARGET);
                 graph(pt, "shooter/rpm", shooter.wheelVelocityRPM);
                 graph(pt, "shooter/power", shooter.POWER);
-                graph(pt, "turret/target", turelaodometrieNew.FIXA_REL_DEG);
-                graph(pt, "turret/angle", turret.currentRelDeg);
+                graph(pt, "turret/target", turretTarget);
+                graph(pt, "turret/angle", turret.angleDeg);
                 graph(pt, "turret/power", turret.power);
                 graph(pt, "transfer/target", intake.targetTransferRPM);
                 graph(pt, "transfer/rpm", intake.getTransferRPM());
@@ -96,9 +97,10 @@ public class AutoTuneVerify extends LinearOpMode {
             telemetry.addData("Shooter kS/kV/kP/kI", "%.3f / %.3f / %.3f / %.3f",
                     ShooterPSV.kS, ShooterPSV.kV, ShooterPSV.kP, ShooterPSV.kI);
             telemetry.addData("Shooter target / rpm", "%.0f / %.0f", shooter.TARGET, shooter.wheelVelocityRPM);
-            telemetry.addData("Turret kP/kD/kS/kFF", "%.4f / %.5f / %.3f / %.5f",
-                    turelaodometrieNew.kP, turelaodometrieNew.kD, turelaodometrieNew.kS, turelaodometrieNew.kFF);
-            telemetry.addData("Turret target / angle", "%.1f / %.1f", turelaodometrieNew.FIXA_REL_DEG, turret.currentRelDeg);
+            telemetry.addData("Turret kP/kD/kS/kFF/kBias", "%.4f / %.5f / %.3f / %.5f / %.4f",
+                    TurelaBioBuzz.kP, TurelaBioBuzz.kD, TurelaBioBuzz.kS, TurelaBioBuzz.kFF, TurelaBioBuzz.kBias);
+            telemetry.addData("Turret stare", turret.getStare());
+            telemetry.addData("Turret target / angle", "%.1f / %.1f", turretTarget, turret.angleDeg);
             telemetry.addData("Transfer PIDF", IntakeBiobuzz.transferPID.toString());
             telemetry.addData("Transfer rpm", "%.0f", intake.getTransferRPM());
             telemetry.update();
