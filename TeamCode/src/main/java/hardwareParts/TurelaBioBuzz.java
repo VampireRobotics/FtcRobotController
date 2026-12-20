@@ -61,8 +61,8 @@ public class TurelaBioBuzz {
      * Limitele turelei (grade fata de fata robotului), ca sa nu se rupa cablurile.
      * MAX_DEG = stanga (unghi pozitiv), MIN_DEG = dreapta (unghi negativ).
      */
-    public static double MIN_DEG = -115.0;
-    public static double MAX_DEG = 135.0;
+    public static double MIN_DEG = -170.0; //-115.0;
+    public static double MAX_DEG = 170.0; //135.0;
     /** Tinta nu se pune mai aproape de limita decat atat; motorul nu mai impinge spre exterior dincolo de ea. */
     public static double LIMIT_BUFFER_DEG = 0.0;
     /** Cand tinta e in zona interzisa (in spatele robotului), nu schimba limita aleasa decat daca cealalta e mai aproape cu atat. */
@@ -83,11 +83,11 @@ public class TurelaBioBuzz {
     // La constructie se suprascriu cu ce a salvat AutoTuneTurret (GainStore, sectiunea "turretBioBuzz"), daca exista.
     // AutoTune Turret PASS 2026-12-16 19:57 (OS 5.3 deg, settle 0.51 s, sweep RMS 2.7 deg). Tot asa sunt salvate in
     // biobuzz_gains.json (sectiunea "turretBioBuzz"), care are prioritate; valorile de aici raman daca fisierul lipseste.
-    public static double kP = 0.0354;       //0.0381469;  // putere / grad de eroare
-    public static double kI = 0.0;        // putere / (grad*s); 0 = oprit. Se tuneaza cu "AutoTune Turret kI"
-    public static double kD = 0.00336958; //0.00151; // putere / (grad/s) de eroare de viteza
-    public static double kS = 0.02393801;   // frecare statica (putere), aplicata in afara deadband-ului
-    public static double kFF = 1.48161e-4;// putere / (grad/s) a tintei (compenseaza rotatia robotului)
+    public static double kP = 0.0215;    //0.0381469;  // putere / grad de eroare
+    public static double kI = 1.0;        // putere / (grad*s); 0 = oprit. Se tuneaza cu "AutoTune Turret kI"
+    public static double kD = 0.140; //0.00151; // putere / (grad/s) de eroare de viteza
+    public static double kS = 0.101;   // frecare statica (putere), aplicata in afara deadband-ului
+    public static double kFF = 0.502;// putere / (grad/s) a tintei (compenseaza rotatia robotului)
     public static double kBias = 0.0421871;
 
     /**
@@ -258,7 +258,7 @@ public class TurelaBioBuzz {
     public int lastSampleFlag = 0;
     public volatile String samplerError = "";
 
-    public boolean zeroFromHbe = false; // init a folosit zero-ul calibrat al HBE
+    public boolean zeroFromHbe = true; // init a folosit zero-ul calibrat al HBE
     public double zeroCorrDeg = 0;      // unghiul turelei la init, fata de 0-ul adevarat (grade turela)
 
     private double hbeZeroDeg;
@@ -632,8 +632,8 @@ public class TurelaBioBuzz {
      * Se cheama doar cu lacatul `lock` luat, imediat dupa prima citire (sensorStarted tocmai a devenit true).
      */
     private void applyHbeZero() {
-        zeroFromHbe = false;
-        zeroCorrDeg = 0;
+        zeroFromHbe = true;
+        zeroCorrDeg = 5;
         if (!USE_HBE_ZERO || encoder == null) return;
         hbeBiobuzz.loadSavedZero();
         if (!hbeBiobuzz.isCalibrated()) return;

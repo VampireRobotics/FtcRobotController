@@ -19,6 +19,7 @@ import hardwareParts.Sasiu;
 import hardwareParts.ShooterPSV;
 import hardwareParts.TurelaBioBuzz;
 import hardwareParts.hbeBiobuzz;
+import hardwareParts.turelaIncremental;
 import hardwareParts.turelaodometrieNew;
 
 /**
@@ -39,6 +40,8 @@ public final class GainStore {
     public static final String HBE_ZERO = "hbeZero";
     /** Gainurile controlerului nou (TurelaBioBuzz); "turret" ramane pentru turelaodometrieNew. */
     public static final String TURRET_BIOBUZZ = "turretBioBuzz";
+    /** turelaIncremental (doar encoderul motorului): gain-uri separate de TurelaBioBuzz. */
+    public static final String TURRET_INCREMENTAL = "turretIncremental";
     public static final String INTAKE = "intake";
     public static final String TRANSFER = "transfer";
     public static final String DRIVE = "drive";
@@ -191,6 +194,21 @@ public final class GainStore {
         TurelaBioBuzz.kS = get(g, "kS", TurelaBioBuzz.kS);
         TurelaBioBuzz.kBias = get(g, "kBias", TurelaBioBuzz.kBias);
     }
+
+    /** Coeficientii PIDF ai turelaIncremental, salvati de AutoTune Turret Inc (TurretTuneIncremental). */
+    public static void applyTurretIncremental() {
+        Map<String, Double> g = pending(TURRET_INCREMENTAL);
+        if (g == null) return;
+        turelaIncremental.kP = get(g, "kP", turelaIncremental.kP);
+        turelaIncremental.kI = get(g, "kI", turelaIncremental.kI);
+        turelaIncremental.kD = get(g, "kD", turelaIncremental.kD);
+        turelaIncremental.kFF = get(g, "kFF", turelaIncremental.kFF);
+        turelaIncremental.kS = get(g, "kS", turelaIncremental.kS);
+        turelaIncremental.kBias = get(g, "kBias", turelaIncremental.kBias);
+    }
+
+    /** true daca turelaIncremental a fost deja tunata (are sectiunea ei in fisier). */
+    public static boolean hasTurretIncremental() { return gains(TURRET_INCREMENTAL) != null; }
 
     /** Incarca calibrarea "fata robot" salvata cu saveTurretHome(). */
     public static void applyTurretHome() {

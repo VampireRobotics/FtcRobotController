@@ -46,8 +46,8 @@ public class  IntakeBiobuzz {
     public Servo servoFlower;
     /** false = servoul de floare NU primeste nicio comanda (nici in init, nici in teleop). Pune true doar cand ansamblul e montat corect. */
     public static boolean FLOWER_ENABLED = true;
-    public static final double FLOWER_DOWN = 1.0;
-    public static final double FLOWER_UP   = 0.5;
+    public static final double FLOWER_DOWN = 0.5;
+    public static final double FLOWER_UP   = 0.93;
     public static double STOPPER_BLOCAT  = 0.175;
     public static double STOPPER_DESCHIS = 0;
     public static double Ll_apriltag = 0.82;
@@ -60,7 +60,7 @@ public class  IntakeBiobuzz {
     public static final double GEAR_RATIO_Intake = 0.96;
 
     /** PIDF de viteza pentru intake (RUN_USING_ENCODER). Toate 0 = ramane PIDF-ul implicit al SDK. Setat de AutoTuneIntake. */
-    public static PIDFCoefficients intakePID = new PIDFCoefficients(27.6741, 2.76741, 0.0, 13.6662); // vechi: 26.5686, 2.65686, 0.0, 13.1203
+    public static PIDFCoefficients intakePID = new PIDFCoefficients(28.1990, 2.81990, 0.0, 20.7842); // vechi: 26.5686, 2.65686, 0.0, 13.1203
     /** PIDF de viteza pentru transfer (RUN_USING_ENCODER). Toate 0 = ramane PIDF-ul implicit al SDK. Setat de AutoTuneTransfer. */
     public static PIDFCoefficients transferPID = new PIDFCoefficients(3.93583, 1.18075, 0.0, 14.6859); // vechi: 3.74469, 0.752682, 0.0, 13.9727
 
@@ -187,8 +187,8 @@ public class  IntakeBiobuzz {
     }
 
     public void shoot() {
-        setTransferRPM(2200);//6000
-        setIntakeRPM(2200);//6000
+        setTransferRPM(1600);//6000//2200
+        setIntakeRPM(800);//6000
         stopper.setPosition(STOPPER_DESCHIS);
         pinionLeft.setPosition(0.35);
         pinionRight.setPosition(0.35);

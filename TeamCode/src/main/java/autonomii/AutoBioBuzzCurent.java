@@ -18,7 +18,7 @@ import hardwareParts.IntakeBiobuzz;
 import hardwareParts.IntakeCurrentDetector;
 import hardwareParts.ShooterPSV;
 import hardwareParts.limelightBB;
-import hardwareParts.TurelaBioBuzz;
+import hardwareParts.turelaIncremental;
 import localization.PedroLocalization;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 import util.FieldCoords;
@@ -106,7 +106,7 @@ public class AutoBioBuzzCurent extends OpMode {
     private ShooterPSV shooter;
     private CalculateTargetRPM calcRPM;
     private PedroLocalization localization;
-    private TurelaBioBuzz turela;
+    private turelaIncremental turela;
     private Follower follower;
     private Timer pathTimer, opModeTimer;
 
@@ -434,7 +434,7 @@ public class AutoBioBuzzCurent extends OpMode {
         CalculateTargetRPM.ALIANTA_ALBASTRA = true;
         shooter = new ShooterPSV(hardwareMap, telemetry, calcRPM);
 
-        turela = new TurelaBioBuzz(hardwareMap);
+        turela = new turelaIncremental(hardwareMap);
 
         strangePolen = STRANGE_POLEN;
         if (strangePolen) {

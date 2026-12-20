@@ -39,8 +39,8 @@ public class ShooterPSV {
 
     // ===== PSV Constants (tunable via Dashboard) =====
     public static double kS = 0;  // offset static (putere minima la pornire)
-    public static double kV = 1.27032;   // feedforward: kS + kV*(RPM/MAX_RPM) = putere motor 1.22009
-    public static double kP = 5.23395;   // proportional: corecteaza eroarea reziduala 3.66028
+    public static double kV = 1.22216;   // feedforward: kS + kV*(RPM/MAX_RPM) = putere motor 1.22009
+    public static double kP = 7.18632;   // proportional: corecteaza eroarea reziduala 3.66028
     public static double kI = 0;   // integral (0 = oprit); setat de AutoTuneShooter doar daca e nevoie
     public static double I_MAX = 0.15; // limita contributiei integrale (putere)
     /** Scaleaza comanda cu 12V/baterie, ca aceleasi castiguri sa mearga la orice tensiune. */
@@ -50,23 +50,41 @@ public class ShooterPSV {
     public static double MIN_CMD = 0.05;
 
     // ===== Constants =====
-    public static double VEL_ALPHA = 0.287209; // filtru EMA pe RPM (setat de AutoTuneShooter) 0.297762
+    public static double VEL_ALPHA = 0.285602; // filtru EMA pe RPM (setat de AutoTuneShooter) 0.297762
     public static final double COAST_POWER = 0.8;
-    public static double maxRPM = 4969; // MAX RPM TARGET
-    public static double ANGLE_ADJUST = 0.05;
+    public static double maxRPM = 4975; // MAX RPM TARGET
+    public static double ANGLE_ADJUST = 0.05;        // nefolosit acum (compensarea in banda MID a fost scoasa)
     public static double angleAdjustCircle = 0.030;
 
-    // ===== Unghi per zona distanta (tunable din Dashboard) =====
-    /** false = unghiul depinde DOAR de distanta (fara ajustare/drop cand scade RPM-ul). */
-    public static boolean RPM_ANGLE_COMPENSATION = true;
+    // ===== Unghi hood in functie de distanta (tunable din Dashboard) =====
+    /**
+     * true = unghiul vine din tabelul angDist / angVal, interpolat liniar (fara praguri, fara sarituri).
+     * false = vechile 3 zone (NEAR / MID / FAR) cu histerezis.
+     */
+    public static boolean USE_ANGLE_TABLE = true;
+    /** Tabel distanta (inch) -> pozitie servo. VALORILE SUNT EXEMPLU: de calibrat pe robot. */
+    public static double[] angDist = {24, 46, 48, 60, 72, 84};
+    public static double[] angVal  = {0.83, 0.83, 0.76, 0.75, 0.74, 0.73};
+
+    /** Filtru pe distanta folosita pentru unghi (1 = fara filtru, mai mic = mai neted). */
+    public static double DIST_FILTER = 0.2;
+
+    /**
+     * true = cand RPM-ul iese brusc din banda (dupa o minge), hood-ul se muta scurt cu DROP_AMOUNT
+     * pentru DROP_TIME_MS. false = unghiul depinde DOAR de distanta.
+     */
+    public static boolean RPM_ANGLE_COMPENSATION = false;
     /** false = unghiul NU mai scade (SERVO_STEP) dupa a doua minge din rafala. */
     public static boolean BURST_ANGLE_DROP = true;
-    public static double ANGLE_NEAR_MAX_DIST = 36.0; // sub asta (inclusiv sub 24) -> ANGLE_NEAR
+
+    // ---- zonele vechi (doar cu USE_ANGLE_TABLE = false) ----
+    public static double ANGLE_NEAR_MAX_DIST = 36.0; // sub asta -> ANGLE_NEAR
     public static double ANGLE_FAR_MIN_DIST  = 72.0; // de la asta in sus -> ANGLE_FAR
-    public static double ANGLE_NEAR     = 0.78;   // distanta < ANGLE_NEAR_MAX_DIST
-    public static double ANGLE_MID      = 0.768;  // distanta ANGLE_NEAR_MAX_DIST..ANGLE_FAR_MIN_DIST, in banda
-    public static double ANGLE_MID_MAX  = 0.84;   // limita superioara la ajustare in banda
-    public static double ANGLE_FAR      = 0.8245;  // distanta >= ANGLE_FAR_MIN_DIST
+    public static double ANGLE_HYST_IN       = 4.0;  // histerezis la praguri (inch)
+    public static double ANGLE_NEAR     = 0.83;
+    public static double ANGLE_MID      = 0.72;
+    public static double ANGLE_MID_MAX  = 0.78;      // nefolosit acum
+    public static double ANGLE_FAR      = 0.8245;
 
     private final double thresholdRPM = 100; // RPM THRESHOLD
 
@@ -78,7 +96,7 @@ public class ShooterPSV {
     public double wheelVelocityRPM = 0;
 
     public double targetRPM = 500;
-    public double targetAngle = 0;
+    public double targetAngle = 0;   // ce se trimite la servo (baseAngle + eventual drop)
     public static double startanglecicle = 0;
     public double POWER = 0;
     public double TARGET = 0; // target RPM
@@ -95,7 +113,12 @@ public class ShooterPSV {
     private boolean autoEnabled = false;
     private boolean autoCircleAngle = false;
     private double servoPos = SERVO_MIN;
-    private double baseAngle = 0.0;
+    private double baseAngle = 0.0;      // unghiul "adevarat", fara drop
+
+    // distanta filtrata + zona (pentru modul cu zone)
+    private double distFilt = Double.NaN;
+    private int zone = -1;
+    public double dbg_distFilt = 0;
 
     public int selectedMode = 0;
     public boolean locked = false;
@@ -168,8 +191,6 @@ public class ShooterPSV {
         batterySensor = it.hasNext() ? it.next() : null;
 
         setUnghi(servoPos);
-        targetAngle = servoPos;
-        baseAngle = targetAngle;
 
         GainStore.applyShooter(); // castigurile salvate de AutoTuneShooter (daca exista)
     }
@@ -248,6 +269,49 @@ public class ShooterPSV {
         return DROP_MAX_AT_130 * tV * tD;
     }
 
+    // ===== unghi din distanta =====
+
+    /** Interpolare liniara in tabelul angDist / angVal (clamp la capete). */
+    private double angleFromTable(double d) {
+        int n = Math.min(angDist.length, angVal.length);
+        if (n == 0) return baseAngle;
+        if (d <= angDist[0]) return angVal[0];
+        if (d >= angDist[n - 1]) return angVal[n - 1];
+        for (int i = 0; i < n - 1; i++) {
+            if (d <= angDist[i + 1]) {
+                double t = (d - angDist[i]) / (angDist[i + 1] - angDist[i]);
+                return angVal[i] + t * (angVal[i + 1] - angVal[i]);
+            }
+        }
+        return angVal[n - 1];
+    }
+
+    /** Zonele vechi NEAR / MID / FAR, cu histerezis la praguri. */
+    private double angleFromZones(double d) {
+        double h = ANGLE_HYST_IN;
+        if (zone == -1) {
+            zone = d < ANGLE_NEAR_MAX_DIST ? 0 : (d < ANGLE_FAR_MIN_DIST ? 1 : 2);
+        } else if (zone == 0 && d > ANGLE_NEAR_MAX_DIST + h) {
+            zone = 1;
+        } else if (zone == 1 && d < ANGLE_NEAR_MAX_DIST - h) {
+            zone = 0;
+        } else if (zone == 1 && d > ANGLE_FAR_MIN_DIST + h) {
+            zone = 2;
+        } else if (zone == 2 && d < ANGLE_FAR_MIN_DIST - h) {
+            zone = 1;
+        }
+        return zone == 0 ? ANGLE_NEAR : (zone == 1 ? ANGLE_MID : ANGLE_FAR);
+    }
+
+    /** Unghiul automat din distanta. Merge si cand shooterul e oprit: hood-ul se pozitioneaza inainte de tragere. */
+    private void updateAutoAngle() {
+        if (!autoEnabled) return;
+        distFilt = Double.isNaN(distFilt) ? distance : distFilt + DIST_FILTER * (distance - distFilt);
+        dbg_distFilt = distFilt;
+        double a = USE_ANGLE_TABLE ? angleFromTable(distFilt) : angleFromZones(distFilt);
+        baseAngle = clamp(a, SERVO_MIN, SERVO_MAX);
+    }
+
     // ===== pozitie in sistemul nou (vezi util.FieldCoords) =====
     /**
      * Calculeaza distanta fata de cos din pozitia robotului (zero la mijlocul peretelui rosu).
@@ -267,15 +331,20 @@ public class ShooterPSV {
     public void update() {
         if (!enabled) return;
 
+        distance = (rpmCalc != null) ? rpmCalc.getDistance() : 0.0;
+
+        // unghiul se calculeaza mereu (si cu shooterul oprit)
+        updateAutoAngle();
+
         if (!on) {
             prevInBand = false;
             dropUntilMs = 0;
+            targetAngle = baseAngle;
 
             motorShooter.setPower(0);
             return;
         }
 
-        distance = (rpmCalc != null) ? rpmCalc.getDistance() : 0.0;
         batteryVoltage = readBatteryVoltage();
 
         // PSV control: cmd = kS + kV * targetRPM + kP * error
@@ -327,46 +396,22 @@ public class ShooterPSV {
             prevInBand = wasInBand;
         }
 
-        // ===== Auto-angle logic =====
-        if (autoEnabled) {
-            double distNear = ANGLE_NEAR_MAX_DIST;
-            double distFar = ANGLE_FAR_MIN_DIST;
-            if (distance < distNear) {
-                targetAngle = ANGLE_NEAR;
-            } else if (distance < distFar) {
-                double errAngle = TARGET - wheelVelocityRPM;
-
-                if (!RPM_ANGLE_COMPENSATION || Math.abs(errAngle) < thresholdRPM) {
-                    targetAngle = ANGLE_MID;
-                } else {
-                    targetAngle = clamp(
-                            targetAngle + errAngle * ANGLE_ADJUST / 100.0,
-                            ANGLE_MID,
-                            ANGLE_MID_MAX
-                    );
-                }
-            } else {
-                targetAngle = ANGLE_FAR;
-            }
-        }
-
+        // ===== Auto-angle pentru cerc (acumuleaza din baseAngle, nu din unghiul cu drop) =====
         if (autoCircleAngle) {
             double errAngle = TARGET - wheelVelocityRPM;
 
             if (Math.abs(errAngle) < thresholdRPM) {
-                targetAngle = startanglecicle;
+                baseAngle = startanglecicle;
             } else {
-                targetAngle = clamp(
-                        targetAngle + errAngle * angleAdjustCircle / 100.0,
+                baseAngle = clamp(
+                        baseAngle + errAngle * angleAdjustCircle / 100.0,
                         SERVO_MIN,
                         SERVO_MAX
                 );
             }
         }
 
-        baseAngle = targetAngle;
-
-        // Apply drop override
+        // Apply drop override (baseAngle ramane neatins)
         if (RPM_ANGLE_COMPENSATION && System.currentTimeMillis() < dropUntilMs) {
             double signed = (DROP_SIGN >= 0) ? DROP_AMOUNT : -DROP_AMOUNT;
             targetAngle = clamp(baseAngle + signed, SERVO_MIN, SERVO_MAX);
@@ -379,6 +424,10 @@ public class ShooterPSV {
     public void write() {
         if (!enabled) return;
 
+        // hood-ul se pozitioneaza si cand shooterul e oprit
+        unghi.setPosition(targetAngle);
+        servoPos = targetAngle;
+
         if (!on) {
             motorShooter.setPower(0);
             return;
@@ -388,9 +437,6 @@ public class ShooterPSV {
         outPower = Range.clip(outPower, MIN_CMD, 1.0);
 
         motorShooter.setPower(outPower);
-
-        unghi.setPosition(targetAngle);
-        servoPos = targetAngle;
     }
 
     // ===== on/off =====
@@ -406,8 +452,6 @@ public class ShooterPSV {
 
         dropUntilMs = 0;
         lastDropMs = 0;
-
-        baseAngle = targetAngle;
     }
 
     public void off() {
@@ -423,8 +467,6 @@ public class ShooterPSV {
 
         prevInBand = false;
         dropUntilMs = 0;
-
-        baseAngle = targetAngle;
     }
 
     // ===== setEnabled =====
@@ -483,6 +525,9 @@ public class ShooterPSV {
         shotCount = 0;
         burstHomeAngle = getUnghi();
 
+        distFilt = Double.NaN;
+        zone = -1;
+
         prevInBand = false;
         dropUntilMs = 0;
         lastDropMs = 0;
@@ -496,7 +541,7 @@ public class ShooterPSV {
         telemetry.addData("[ShooterPSV] Error", "%.0f", TARGET - wheelVelocityRPM);
         telemetry.addData("[ShooterPSV] Power", "%.3f", POWER);
         telemetry.addData("[ShooterPSV] Angle", "%.3f", targetAngle);
-        telemetry.addData("[ShooterPSV] Distance", "%.1f", distance);
+        telemetry.addData("[ShooterPSV] Distance / filtrata", "%.1f / %.1f", distance, dbg_distFilt);
         telemetry.addData("[ShooterPSV] Battery", "%.2f", batteryVoltage);
     }
 }

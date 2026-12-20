@@ -18,7 +18,7 @@ import hardwareParts.IntakeBiobuzz;
 import hardwareParts.Sasiu;
 import hardwareParts.ShooterPIDPower;
 import hardwareParts.CalculateTargetRPM;
-import hardwareParts.TurelaBioBuzz;
+import hardwareParts.turelaIncremental;
 import localization.PedroLocalization;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 import util.SharedAutoData;
@@ -37,7 +37,7 @@ public class AutoLowStartBlue15 extends OpMode {
     private PedroLocalization localization;
 
     // ✅ NEW turret class (like high autos)
-    public TurelaBioBuzz turela;
+    public turelaIncremental turela;
 
     public Sasiu sasiu;
 
@@ -629,7 +629,7 @@ public class AutoLowStartBlue15 extends OpMode {
 
         sasiu = new Sasiu(hardwareMap, telemetry);
 
-        turela = new TurelaBioBuzz(hardwareMap);
+        turela = new turelaIncremental(hardwareMap);
         turela.setTarget(TARGET_X_BLUE, TARGET_Y_BLUE);
 
         shooter.init();
@@ -669,7 +669,7 @@ public class AutoLowStartBlue15 extends OpMode {
         turela.update(pTurela);
         // calcPower era actualizat din turelaodometrieNew.loop(); acum direct din pozitie
         if (pTurela != null) {
-            double h = TurelaBioBuzz.wrap360(Math.toDegrees(pTurela.heading()));
+            double h = turelaIncremental.wrap360(Math.toDegrees(pTurela.heading()));
             calcPower.updateFromTurela(CalculateTargetRPM.shooterX(pTurela.x(), pTurela.y(), h),
                     CalculateTargetRPM.shooterY(pTurela.x(), pTurela.y(), h), h);
             calcPower.updateTarget(TARGET_X_BLUE, TARGET_Y_BLUE);

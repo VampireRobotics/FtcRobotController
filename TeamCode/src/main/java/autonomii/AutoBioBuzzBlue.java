@@ -16,7 +16,7 @@ import hardwareParts.IntakeBiobuzz;
 import hardwareParts.Sasiu;
 import hardwareParts.ShooterPSV;
 import hardwareParts.limelightBB;
-import hardwareParts.TurelaBioBuzz;
+import hardwareParts.turelaIncremental;
 import localization.PedroLocalization;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 import util.FieldCoords;
@@ -42,7 +42,7 @@ public class AutoBioBuzzBlue extends OpMode {
     public CalculateTargetRPM calcRPM;
     private PedroLocalization localization;
 
-    public TurelaBioBuzz turela;
+    public turelaIncremental turela;
 
     public Sasiu sasiu;
 
@@ -304,7 +304,7 @@ public class AutoBioBuzzBlue extends OpMode {
         sasiu = new Sasiu(hardwareMap, telemetry);
 
         // turela + pose provider
-        turela = new TurelaBioBuzz(hardwareMap);
+        turela = new turelaIncremental(hardwareMap);
 
 
         // Limelight pe pipeline-ul de bile inca de la init: nu pierdem timp cu schimbarea in meci
