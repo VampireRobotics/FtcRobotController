@@ -39,8 +39,8 @@ public class ShooterPSV {
 
     // ===== PSV Constants (tunable via Dashboard) =====
     public static double kS = 0;  // offset static (putere minima la pornire)
-    public static double kV = 1.22216;   // feedforward: kS + kV*(RPM/MAX_RPM) = putere motor 1.22009
-    public static double kP = 7.18632;   // proportional: corecteaza eroarea reziduala 3.66028
+    public static double kV = 1.21555;   // feedforward: kS + kV*(RPM/MAX_RPM) = putere motor 1.22009
+    public static double kP = 3.647;   // proportional: corecteaza eroarea reziduala 3.66028
     public static double kI = 0;   // integral (0 = oprit); setat de AutoTuneShooter doar daca e nevoie
     public static double I_MAX = 0.15; // limita contributiei integrale (putere)
     /** Scaleaza comanda cu 12V/baterie, ca aceleasi castiguri sa mearga la orice tensiune. */
@@ -50,9 +50,9 @@ public class ShooterPSV {
     public static double MIN_CMD = 0.05;
 
     // ===== Constants =====
-    public static double VEL_ALPHA = 0.285602; // filtru EMA pe RPM (setat de AutoTuneShooter) 0.297762
+    public static double VEL_ALPHA = 0.306601; // filtru EMA pe RPM (setat de AutoTuneShooter) 0.297762
     public static final double COAST_POWER = 0.8;
-    public static double maxRPM = 4975; // MAX RPM TARGET
+    public static double maxRPM = 4994; // MAX RPM TARGET
     public static double ANGLE_ADJUST = 0.05;        // nefolosit acum (compensarea in banda MID a fost scoasa)
     public static double angleAdjustCircle = 0.030;
 

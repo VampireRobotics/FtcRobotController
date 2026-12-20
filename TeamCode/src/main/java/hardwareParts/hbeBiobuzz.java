@@ -52,7 +52,7 @@ public class hbeBiobuzz {
      * Unghiul din fabrica (0..360 grade de HBE) la care turela e la 0 adevarat. Se pune din "Calibrare Zero HBE".
      * Folosit doar daca ZERO_CALIBRATED = true (sau daca e salvat in biobuzz_gains.json).
      */
-    public static double ZERO_OFFSET_DEG = 283.71; // calibrat 2026-12-17 cu CalibrareZeroHBE (= 832.2 mV)
+    public static double ZERO_OFFSET_DEG = 9.80; // calibrat 2026-12-17 cu CalibrareZeroHBE (= 832.2 mV)
     public static boolean ZERO_CALIBRATED = true;
 
     public static final String ANALOG_NAME = "absolutehbe";

@@ -18,6 +18,8 @@ import hardwareParts.PolenDetector;
 import hardwareParts.PolenSource;
 import hardwareParts.Sasiu;
 import hardwareParts.ShooterPSVRed;
+import hardwareParts.TurelaBioBuzz;
+import hardwareParts.hbeBiobuzz;
 import hardwareParts.limelightBB;
 import hardwareParts.turelaIncremental;
 import localization.PedroLocalization;
@@ -35,6 +37,10 @@ public class teleopBioBuzzRed extends LinearOpMode {
     public ShooterPSVRed shooter;
     public Rgb_indicator rgb;
     public turelaIncremental turela;
+    /** HBE absolut (portul analog "absolutehbe"), doar ca senzor pentru 0-ul adevarat; null daca lipseste. */
+    private hbeBiobuzz hbe;
+    // ===== Zero cu HBE absolut (setarile din TurelaBioBuzz / hbeBiobuzz); motorul il comanda DOAR turelaIncremental =====
+    private String zeroHbeRezultat = "-";
     public CalculateTargetRPM calcRPM;
 
     /** Limelight pe pipeline-ul de tag-uri RED: singurul care comanda Limelight-ul (si pentru PolenSearchDrive). */
@@ -95,6 +101,13 @@ public class teleopBioBuzzRed extends LinearOpMode {
         calcRPM = new CalculateTargetRPM();
         shooter = new ShooterPSVRed(hardwareMap, telemetry, calcRPM);
         turela  = new turelaIncremental(hardwareMap);
+        try {
+            hbe = new hbeBiobuzz(hardwareMap);
+            hbeBiobuzz.loadSavedZero(); // offset-ul din "Calibrare Zero HBE", daca e salvat pe hub
+        } catch (Exception e) {
+            hbe = null;
+            telemetry.addLine("!! HBE absolut lipsa (zero = pozitia de la init): " + e);
+        }
 
         // Viziune: daca Limelight-ul lipseste, turela merge doar pe odometrie (AUTO trece singur pe ea)
         hiveVision = new HiveVision(false);
@@ -123,7 +136,8 @@ public class teleopBioBuzzRed extends LinearOpMode {
         shooter.init();
         // Encoder incremental (fara absolut): turela TREBUIE pusa EXACT drept in fata la init; pozitia de acum = 0.
         // OPTIONS = re-zero (pune-o din nou exact in fata).
-        turela.init();
+        turela.init();   // pozitia de acum = 0 aproximativ (turela pusa in fata)
+        zeroCuHbe();     // HBE corecteaza 0-ul (max ~31 grade), turelaIncremental o duce la 0-ul adevarat
         turelaKiOriginal = turelaIncremental.kI;
         turelaIMaxOriginal = turelaIncremental.I_MAX;
 
@@ -141,6 +155,7 @@ public class teleopBioBuzzRed extends LinearOpMode {
 
             if (gamepad1.triangleWasPressed()) toggleTurelaKiTest();
             if (gamepad1.optionsWasPressed()) turela.rezero(); // pozitia de acum = 0 (turela exact in fata)
+            if (gamepad1.dpadDownWasPressed()) zeroCuHbe();    // refa zero-ul cu HBE
             if (gamepad1.shareWasPressed()) turela.nextSursa();
             updateVision(false);
             turela.update(currentPose());
@@ -148,6 +163,7 @@ public class teleopBioBuzzRed extends LinearOpMode {
             shooter.update();
             shooter.write();
             telemetry.addLine("=== INIT LOOP (RED) ===");
+            addZeroTelemetry();
             telemetry.addLine("TEST TURELA: impinge turela 5-10 deg cu mana, da-i drumul, citeste 'Eroare la oprire'.");
             telemetry.addData("TRIANGLE = integrator kI", turelaKiTest
                     ? String.format("ON (kI=%.2f, I_MAX=%.2f)", TEST_TURELA_KI, TEST_TURELA_I_MAX) : "OFF");
@@ -202,7 +218,7 @@ public class teleopBioBuzzRed extends LinearOpMode {
                 turela.returnToZero();
             }
 
-            // --- DPAD: trim turela stanga/dreapta (doar in tracking), up = reset trim ---
+            // --- DPAD: trim turela stanga/dreapta (TRACKING: corectie peste cos; HOLD: muta turela), up = reset trim ---
             if (gamepad1.dpadLeftWasPressed())  turela.trimLeft();
             if (gamepad1.dpadRightWasPressed()) turela.trimRight();
             if (gamepad1.dpadUpWasPressed())    turela.resetTrim();
@@ -216,7 +232,7 @@ public class teleopBioBuzzRed extends LinearOpMode {
             if (gamepad1.triangleWasPressed()) toggleTurelaKiTest();
 
             // --- DPAD DOWN: urgenta, opreste tracking-ul si duce turela la 0 ---
-            if (gamepad1.dpadDownWasPressed())  turela.returnToZero();
+            if (gamepad1.dpadDownWasPressed())  zeroCuHbe(); // 0 corectat cu HBE, CROSS reia tracking-ul
 
             // --- Shooter + turela loop (tinta setata in updateShooterFromPose, inainte de update) ---
             if (localization != null) updateShooterFromPose();
@@ -354,6 +370,7 @@ public class teleopBioBuzzRed extends LinearOpMode {
                 telemetry.addLine("!!! OVERRIDE URGENTA: " + (emergOuttake ? "OUTTAKE" : "INTAKE") + " !!!");
             }
             telemetry.addData("Transfer A filtrat", "%.2f (plin: %b)", intake.getTransferFilteredAmps(), transferFull);
+            addZeroTelemetry();
             turela.addTelemetry(telemetry, currentPose());
             if (localization != null && localization.getPose() != null) {
                 Pose p = localization.getPose();
@@ -413,6 +430,36 @@ public class teleopBioBuzzRed extends LinearOpMode {
         if (!lt) emergOuttake = false;
         if (emergOuttake) ltTaps = 0;
         ltPrev = lt;
+    }
+
+    /**
+     * 0-ul adevarat din HBE absolut, fara ca TurelaBioBuzz sa comande motorul.
+     * HBE e pe axul motorului (HBE_RAPORT = 175/30): se repeta la fiecare 360/5.83 = ~61.7 grade de turela, deci
+     * da unghiul doar "modulo 61.7". Din cele ~6 variante alegem pe cea mai apropiata de unghiul din encoderul
+     * motorului (turelaIncremental), care e bun la cateva grade. Corectia e deci mereu sub ~31 de grade:
+     * turela nu mai poate pleca in spate. Apoi turelaIncremental o duce la 0 cu gain-urile ei.
+     */
+    private void zeroCuHbe() {
+        if (hbe == null || !hbeBiobuzz.isCalibrated()) {
+            zeroHbeRezultat = (hbe == null ? "HBE lipsa" : "HBE necalibrat") + ": 0 = pozitia de la init / OPTIONS";
+            turela.returnToZero();
+            return;
+        }
+        double raw = hbe.readAveragedRawDeg(10);                             // grade HBE din fabrica, 0..360
+        double rel = hbeBiobuzz.wrap180(raw - hbeBiobuzz.ZERO_OFFSET_DEG);   // grade HBE de la 0-ul calibrat
+        double perioada = 360.0 / TurelaBioBuzz.HBE_RAPORT;                  // ~61.7 grade de turela
+        double hbeDeg = TurelaBioBuzz.ENCODER_DIR * rel / TurelaBioBuzz.HBE_RAPORT; // -30.9..30.9
+        double estimat = turela.angleDeg;                                    // din encoderul motorului
+        double k = Math.round((estimat - hbeDeg) / perioada);
+        double real = hbeDeg + k * perioada;
+        turela.setCurrentAngle(real);
+        turela.returnToZero();
+        zeroHbeRezultat = String.format("OK: unghi %.1f -> %.1f deg (corectie %.1f), apoi la 0",
+                estimat, real, real - estimat);
+    }
+
+    private void addZeroTelemetry() {
+        telemetry.addData("Zero HBE (DPAD DOWN)", zeroHbeRezultat);
     }
 
     /** Test: porneste / opreste integratorul turelei cu valorile TEST_TURELA_KI / TEST_TURELA_I_MAX. */

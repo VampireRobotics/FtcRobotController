@@ -452,6 +452,7 @@ public class AutoBioBuzzCurent extends OpMode {
         shooter.init();
         shooter.enableAutoAngle(true);
         turela.init();
+        telemetry.addData("Zero HBE", turela.zeroCuHbe(hardwareMap)); // 0 corectat cu HBE (max ~31 deg)
         buildPaths();
 
         stateEntered = false;

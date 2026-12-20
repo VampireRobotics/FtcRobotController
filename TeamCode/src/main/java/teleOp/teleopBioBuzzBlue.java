@@ -198,6 +198,16 @@ public class teleopBioBuzzBlue extends LinearOpMode {
                 shooter.autocircleAngle(false);
             }
 
+            //gamepad2
+            if (gamepad2.crossWasPressed()) {
+                shooter.registerShotInBurst();
+                useDynamicPower = true;
+                turela.startTracking();
+                shooter.on();
+                shooter.enableAutoAngle(true);
+                shooter.autocircleAngle(false);
+            }
+
             // --- SQUARE: opreste shooter + opreste tracking-ul (turela ramane pe loc, tinuta de PIDF) ---
             if (gamepad1.squareWasPressed()) {
                 turela.stopTracking();
@@ -219,15 +229,27 @@ public class teleopBioBuzzBlue extends LinearOpMode {
                 turela.returnToZero();
             }
 
-            // --- DPAD: trim turela stanga/dreapta (doar in tracking), up = reset trim ---
+            // --- DPAD: trim turela stanga/dreapta (TRACKING: corectie peste cos; HOLD: muta turela), up = reset trim ---
             if (gamepad1.dpadLeftWasPressed())  turela.trimLeft();
             if (gamepad1.dpadRightWasPressed()) turela.trimRight();
             if (gamepad1.dpadUpWasPressed())    turela.resetTrim();
+
+            // gamepad2
+            if (gamepad2.dpadLeftWasPressed())  turela.trimLeft();
+            if (gamepad2.dpadRightWasPressed()) turela.trimRight();
+            if (gamepad2.dpadUpWasPressed())    turela.resetTrim();
             // --- OPTIONS: re-zero turela (pune-o inainte EXACT drept in fata), iese si din FAULT ---
             if (gamepad1.optionsWasPressed()) turela.rezero();
 
+            //gamepad2
+            if (gamepad2.optionsWasPressed()) turela.rezero();
+
             // --- SHARE: sursa tintei turelei AUTO -> ODOMETRIE -> VIZIUNE ---
             if (gamepad1.shareWasPressed()) turela.nextSursa();
+
+            //gamepad2
+
+            if (gamepad2.shareWasPressed()) turela.nextSursa();
 
             // --- TRIANGLE: test integrator turela (kI) on / off ---
             if (gamepad1.triangleWasPressed()) toggleTurelaKiTest();
@@ -236,6 +258,8 @@ public class teleopBioBuzzBlue extends LinearOpMode {
             // (0-ul corectat cu HBE, turelaIncremental o duce acolo si o tine; CROSS reia tracking-ul)
             if (gamepad1.dpadDownWasPressed())  zeroCuHbe();
 
+            //gamepad2
+            if (gamepad2.dpadDownWasPressed()) zeroCuHbe();
             // --- Shooter + turela loop (tinta setata in updateShooterFromPose, inainte de update) ---
             if (localization != null) updateShooterFromPose();
             updateVision(driveToPolen != null && driveToPolen.isActiv());

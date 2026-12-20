@@ -46,8 +46,8 @@ public class  IntakeBiobuzz {
     public Servo servoFlower;
     /** false = servoul de floare NU primeste nicio comanda (nici in init, nici in teleop). Pune true doar cand ansamblul e montat corect. */
     public static boolean FLOWER_ENABLED = true;
-    public static final double FLOWER_DOWN = 0.5;
-    public static final double FLOWER_UP   = 0.93;
+    public static final double FLOWER_DOWN = 0.45;
+    public static final double FLOWER_UP   = 0.87;
     public static double STOPPER_BLOCAT  = 0.175;
     public static double STOPPER_DESCHIS = 0;
     public static double Ll_apriltag = 0.82;
@@ -187,8 +187,8 @@ public class  IntakeBiobuzz {
     }
 
     public void shoot() {
-        setTransferRPM(1600);//6000//2200
-        setIntakeRPM(800);//6000
+        setTransferRPM(1900);//6000//2200
+        setIntakeRPM(825);//6000
         stopper.setPosition(STOPPER_DESCHIS);
         pinionLeft.setPosition(0.35);
         pinionRight.setPosition(0.35);

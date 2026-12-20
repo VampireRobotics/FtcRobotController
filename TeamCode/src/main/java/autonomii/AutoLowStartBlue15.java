@@ -637,6 +637,7 @@ public class AutoLowStartBlue15 extends OpMode {
         shooter.enableAutoAngle(true); // auto angle ON
 
         turela.init();
+        telemetry.addData("Zero HBE", turela.zeroCuHbe(hardwareMap)); // 0 corectat cu HBE (max ~31 deg)
 
 
         buildPaths();

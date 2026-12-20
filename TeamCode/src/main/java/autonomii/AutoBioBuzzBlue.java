@@ -326,6 +326,7 @@ public class AutoBioBuzzBlue extends OpMode {
         // shooter-ul porneste abia la START (nu se misca nimic in INIT)
 
         turela.init();
+        telemetry.addData("Zero HBE", turela.zeroCuHbe(hardwareMap)); // 0 corectat cu HBE (max ~31 deg)
 
         buildPaths();
 

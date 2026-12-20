@@ -55,8 +55,8 @@ public class turelaIncremental {
 
     // ================= LIMITE =================
     /** MAX_DEG = stanga (unghi pozitiv), MIN_DEG = dreapta (unghi negativ). */
-    public static double MIN_DEG = -140.0;
-    public static double MAX_DEG = 140.0;
+    public static double MIN_DEG = -100.0;
+    public static double MAX_DEG = 100.0;
     /** Tinta nu se pune mai aproape de limita decat atat; motorul nu mai impinge spre exterior dincolo de ea. */
     public static double LIMIT_BUFFER_DEG = 10;
     /** Cand tinta e in zona interzisa (in spatele robotului), nu schimba limita aleasa decat daca cealalta e mai aproape cu atat. */
@@ -82,10 +82,10 @@ public class turelaIncremental {
     // La constructie: daca exista sectiunea "turretIncremental" (salvata de "AutoTune Turret Inc"), se iau de acolo.
     // Altfel, daca GAINS_FROM_BIOBUZZ = true, o data se copiaza din TurelaBioBuzz (cu ce a salvat AutoTuneTurret).
     public static boolean GAINS_FROM_BIOBUZZ = false;
-    public static double kP = 0.0215; // > fast correction, high parkinsons, < snail mode
+    public static double kP = 0.0225; // > fast correction, high parkinsons, < snail mode
     public static double kI = 0.0; // > small offset, < large offset
-    public static double kD = 0.001; // > smooth, < vibrator
-    public static double kS = 0.100; // > goes haywire/ crawls, < stall at precision
+    public static double kD = 0.006; // > smooth, < vibrator
+    public static double kS = 0.0100; // > goes haywire/ crawls, < stall at precision
     public static double kFF = 0.00502; // > holds without much kP, to high haywire, < below target, kP makes difference, higher offset
     public static double kBias = 0.0421871; // yes this does something i forgot what. oops :)
 
@@ -124,7 +124,11 @@ public class turelaIncremental {
     public static double SOFT_LIMIT_MIN_DPS = 30.0;
 
     // ================= TRACKING =================
-    public static double TRIM_STEP_DEG = 1.0;
+    /**
+     * Pas de trim (dpad stanga / dreapta). Peste un tick (~2.2 deg) si peste DEADBAND_DEG, ca fiecare apasare sa
+     * miste turela (cu 1 deg nu se misca decat dupa 3-4 apasari: sub un tick si sub iesirea din deadband).
+     */
+    public static double TRIM_STEP_DEG = 2.5;
     public static double TRIM_MAX_DEG = 15.0;
     public static double TARGET_RATE_FILTER = 0.3;
     public static double TARGET_JUMP_DEG = 15.0;
@@ -283,6 +287,42 @@ public class turelaIncremental {
         resetController();
     }
 
+    private hbeBiobuzz hbeZero = null;
+    public String zeroHbeRezultat = "-";
+
+    /**
+     * 0-ul adevarat din HBE absolut (setarile TurelaBioBuzz / hbeBiobuzz), fara ca TurelaBioBuzz sa comande motorul.
+     * HBE e pe axul motorului: se repeta la ~61.7 grade de turela, deci se alege varianta cea mai apropiata de
+     * unghiul din encoderul motorului (corectie mereu < ~31 grade), apoi returnToZero. Cheama dupa init().
+     */
+    public String zeroCuHbe(HardwareMap hw) {
+        try {
+            if (hbeZero == null) {
+                hbeZero = new hbeBiobuzz(hw);
+                hbeBiobuzz.loadSavedZero();
+            }
+        } catch (Exception e) {
+            hbeZero = null;
+        }
+        if (hbeZero == null || !hbeBiobuzz.isCalibrated()) {
+            zeroHbeRezultat = (hbeZero == null ? "HBE lipsa" : "HBE necalibrat") + ": 0 = pozitia de la init";
+            returnToZero();
+            return zeroHbeRezultat;
+        }
+        double raw = hbeZero.readAveragedRawDeg(10);
+        double rel = hbeBiobuzz.wrap180(raw - hbeBiobuzz.ZERO_OFFSET_DEG);
+        double perioada = 360.0 / TurelaBioBuzz.HBE_RAPORT;
+        double hbeDeg = TurelaBioBuzz.ENCODER_DIR * rel / TurelaBioBuzz.HBE_RAPORT;
+        readSensor();
+        double estimat = angleDeg;
+        double real = hbeDeg + Math.round((estimat - hbeDeg) / perioada) * perioada;
+        setCurrentAngle(real);
+        returnToZero();
+        zeroHbeRezultat = String.format("OK: unghi %.1f -> %.1f deg (corectie %.1f), apoi la 0",
+                estimat, real, real - estimat);
+        return zeroHbeRezultat;
+    }
+
     private void fault(String reason) {
         faultReason = reason;
         stare = Stare.FAULT;
@@ -301,9 +341,22 @@ public class turelaIncremental {
         goalY = y;
     }
 
-    public void trimLeft()  { trimDeg = Range.clip(trimDeg + TRIM_STEP_DEG, -TRIM_MAX_DEG, TRIM_MAX_DEG); }
-    public void trimRight() { trimDeg = Range.clip(trimDeg - TRIM_STEP_DEG, -TRIM_MAX_DEG, TRIM_MAX_DEG); }
-    public void resetTrim() { trimDeg = 0; }
+    /**
+     * Trim spre stanga (trigonometric) / dreapta. In TRACKING muta corectia peste unghiul spre cos (tinuta minte,
+     * max TRIM_MAX_DEG); in HOLD muta direct unghiul tinut. Iese din deadband, ca turela sa se miste imediat.
+     */
+    public void trimLeft()  { trim(+TRIM_STEP_DEG); }
+    public void trimRight() { trim(-TRIM_STEP_DEG); }
+    public void resetTrim() { trimDeg = 0; inDeadband = false; }
+
+    private void trim(double step) {
+        if (stare == Stare.HOLD) {
+            holdTargetDeg = Range.clip(holdTargetDeg + step, MIN_DEG + LIMIT_BUFFER_DEG, MAX_DEG - LIMIT_BUFFER_DEG);
+        } else {
+            trimDeg = Range.clip(trimDeg + step, -TRIM_MAX_DEG, TRIM_MAX_DEG);
+        }
+        inDeadband = false;
+    }
     public double getTrimDeg() { return trimDeg; }
 
     public void setVision(HiveVision v) { vision = v; }

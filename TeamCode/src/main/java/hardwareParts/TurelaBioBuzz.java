@@ -258,8 +258,8 @@ public class TurelaBioBuzz {
     public int lastSampleFlag = 0;
     public volatile String samplerError = "";
 
-    public boolean zeroFromHbe = true; // init a folosit zero-ul calibrat al HBE
-    public double zeroCorrDeg = 0;      // unghiul turelei la init, fata de 0-ul adevarat (grade turela)
+    public static boolean zeroFromHbe = true; // init a folosit zero-ul calibrat al HBE
+    public static double zeroCorrDeg = 0.0;      // unghiul turelei la init, fata de 0-ul adevarat (grade turela)
 
     private double hbeZeroDeg;
     private double hbeVelDegS = 0;
