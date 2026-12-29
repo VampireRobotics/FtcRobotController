@@ -7,13 +7,13 @@ import com.qualcomm.robotcore.hardware.Servo;
 @TeleOp(name="testPozServo")
 public class testPozServo extends LinearOpMode {
 
-    private static final String SERVO_NAME = "servo";
+    private static final String SERVO_NAME = "unghi";
 
     @Override
     public void runOpMode() throws InterruptedException {
 
         Servo servo = hardwareMap.get(Servo.class, SERVO_NAME);
-        double pozCurenta = 0.5;
+        double pozCurenta = 0;
         servo.setPosition(pozCurenta);
         servo.setPosition(0);
         waitForStart();
@@ -33,7 +33,7 @@ public class testPozServo extends LinearOpMode {
                 pozCurenta = 1;
                 servo.setPosition(pozCurenta);
             } else if(gamepad1.rightBumperWasPressed()) {
-                servo.setPosition(0.35);
+                servo.setPosition(0.85);
             }
 
             telemetry.addData("Servo", SERVO_NAME);

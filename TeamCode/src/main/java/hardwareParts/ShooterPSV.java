@@ -22,73 +22,56 @@ import autotune.GainStore;
 @Configurable
 public class ShooterPSV {
 
-    // ===== Hardware =====
     public final DcMotorEx motorShooter;
+    public final DcMotorEx motorShooter2;
     public final Servo unghi;
     public final Telemetry telemetry;
     private final CalculateTargetRPM rpmCalc;
 
-    // ===== Battery =====
     private VoltageSensor batterySensor;
     public double batteryVoltage = 0.0;
 
-    // ===== Velocity constants =====
     public static double MOTOR_TICKS_PER_REV = 28;
     public static double MOTOR_MAX_RPM = 6000;
     public static double MOTOR_GEAR_RATIO = 1.0;
 
-    // ===== PSV Constants (tunable via Dashboard) =====
     public static double kS = 0;  // offset static (putere minima la pornire)
     public static double kV = 1.21555;   // feedforward: kS + kV*(RPM/MAX_RPM) = putere motor 1.22009
     public static double kP = 3.647;   // proportional: corecteaza eroarea reziduala 3.66028
     public static double kI = 0;   // integral (0 = oprit); setat de AutoTuneShooter doar daca e nevoie
     public static double I_MAX = 0.15; // limita contributiei integrale (putere)
-    /** Scaleaza comanda cu 12V/baterie, ca aceleasi castiguri sa mearga la orice tensiune. */
+
     public static boolean VOLTAGE_COMP = true;
 
-    // minim ca să nu pice la 0 și să "moară" roata
     public static double MIN_CMD = 0.05;
 
-    // ===== Constants =====
     public static double VEL_ALPHA = 0.306601; // filtru EMA pe RPM (setat de AutoTuneShooter) 0.297762
     public static final double COAST_POWER = 0.8;
     public static double maxRPM = 4994; // MAX RPM TARGET
     public static double ANGLE_ADJUST = 0.05;        // nefolosit acum (compensarea in banda MID a fost scoasa)
     public static double angleAdjustCircle = 0.030;
 
-    // ===== Unghi hood in functie de distanta (tunable din Dashboard) =====
-    /**
-     * true = unghiul vine din tabelul angDist / angVal, interpolat liniar (fara praguri, fara sarituri).
-     * false = vechile 3 zone (NEAR / MID / FAR) cu histerezis.
-     */
     public static boolean USE_ANGLE_TABLE = true;
-    /** Tabel distanta (inch) -> pozitie servo. VALORILE SUNT EXEMPLU: de calibrat pe robot. */
-    public static double[] angDist = {24, 46, 48, 60, 72, 84};
-    public static double[] angVal  = {0.83, 0.83, 0.76, 0.75, 0.74, 0.73};
 
-    /** Filtru pe distanta folosita pentru unghi (1 = fara filtru, mai mic = mai neted). */
+    public static double[] angDist = {24, 46, 48, 60, 72, 84};
+    public static double[] angVal  = {0.15, 0.2, 0.25, 0.3, 0.35, 0.4};
+
     public static double DIST_FILTER = 0.2;
 
-    /**
-     * true = cand RPM-ul iese brusc din banda (dupa o minge), hood-ul se muta scurt cu DROP_AMOUNT
-     * pentru DROP_TIME_MS. false = unghiul depinde DOAR de distanta.
-     */
     public static boolean RPM_ANGLE_COMPENSATION = false;
-    /** false = unghiul NU mai scade (SERVO_STEP) dupa a doua minge din rafala. */
+
     public static boolean BURST_ANGLE_DROP = true;
 
-    // ---- zonele vechi (doar cu USE_ANGLE_TABLE = false) ----
     public static double ANGLE_NEAR_MAX_DIST = 36.0; // sub asta -> ANGLE_NEAR
     public static double ANGLE_FAR_MIN_DIST  = 72.0; // de la asta in sus -> ANGLE_FAR
     public static double ANGLE_HYST_IN       = 4.0;  // histerezis la praguri (inch)
-    public static double ANGLE_NEAR     = 0.83;
-    public static double ANGLE_MID      = 0.72;
-    public static double ANGLE_MID_MAX  = 0.78;      // nefolosit acum
-    public static double ANGLE_FAR      = 0.8245;
+    public static double ANGLE_NEAR     = 0.15;
+    public static double ANGLE_MID      = 0.3;
+    public static double ANGLE_MID_MAX  = 0.35;      // nefolosit acum
+    public static double ANGLE_FAR      = 0.4;
 
     private final double thresholdRPM = 100; // RPM THRESHOLD
 
-    // ===== State =====
     public boolean enabled = true;
     public boolean on = false;
 
@@ -101,21 +84,16 @@ public class ShooterPSV {
     public double POWER = 0;
     public double TARGET = 0; // target RPM
 
-    // ===== Servo helpers =====
-    // Servo-ul "unghi" (hood): 1.0 = hood jos de tot, 0.0 = hood sus de tot.
-    // unghi_sus() scade pozitia, unghi_jos() o creste.
     public static double SERVO_STEP = 0.05;
     public static final double SERVO_MIN = 0.35;
     public static final double SERVO_MIN_HIGH = 0.2;
     public static final double SERVO_MAX = 0.9;
 
-    // ===== auto-angle adjust =====
     private boolean autoEnabled = false;
     private boolean autoCircleAngle = false;
     private double servoPos = SERVO_MIN;
     private double baseAngle = 0.0;      // unghiul "adevarat", fara drop
 
-    // distanta filtrata + zona (pentru modul cu zone)
     private double distFilt = Double.NaN;
     private int zone = -1;
     public double dbg_distFilt = 0;
@@ -127,7 +105,6 @@ public class ShooterPSV {
     public int targetID = 20;
     private boolean dpadLeftPrev = false, dpadRightPrev = false, aPrev = false;
 
-    // ===== DEBUG =====
     public double dbg_ty = 0;
     public double dbg_angle = 0;
     public double dbg_distRaw = 0;
@@ -136,12 +113,8 @@ public class ShooterPSV {
     public boolean dbg_hasTag = false;
     public boolean dbg_sweep = false;
 
-    // distance (from calcRPM)
     public double distance = 0.0;
 
-    // ============================================================
-    // Burst logic
-    // ============================================================
     private int shotCount = 0;
     public static double DROP_AFTER_2 = 0.03;
 
@@ -149,17 +122,11 @@ public class ShooterPSV {
     private boolean droppedThisBurst = false;
     private double burstHomeAngle = 0;
 
-    // ============================================================
-    // Voltage compensation
-    // ============================================================
     public static double V_MIN = 12;
     public static double V_MAX = 14.4;
     public static double DROP_MAX_AT_130 = 0;
     public static double DIST_MAX_FOR_DROP = 140.0;
 
-    // ============================================================
-    // DROP logic
-    // ============================================================
     private boolean prevInBand = false;
     private double integral = 0.0;
     private long lastUpdateNs = 0;
@@ -179,13 +146,18 @@ public class ShooterPSV {
         rpmCalc = calc;
 
         motorShooter = hw.get(DcMotorEx.class, "motorShooter");
+        motorShooter2 = hw.get(DcMotorEx.class, "motorShooter2");
         unghi = hw.get(Servo.class, "unghi");
 
-        motorShooter.setDirection(DcMotorSimple.Direction.REVERSE);
+        motorShooter.setDirection(DcMotorSimple.Direction.FORWARD);
+        motorShooter2.setDirection(DcMotorSimple.Direction.REVERSE);
 
         motorShooter.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
+        motorShooter2.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
         motorShooter.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+        motorShooter2.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
         motorShooter.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+        motorShooter2.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
 
         Iterator<VoltageSensor> it = hw.voltageSensor.iterator();
         batterySensor = it.hasNext() ? it.next() : null;
@@ -204,7 +176,7 @@ public class ShooterPSV {
 
     // ===== read() =====
     public void read() {
-        double ticksPerSec = motorShooter.getVelocity(); // ticks/sec (raw, fara AngleUnit)
+        double ticksPerSec = getTicksPerSec(); // media celor doua encodere, ticks/sec
         rawVelocityRPM = ticksPerSec / MOTOR_TICKS_PER_REV * 60.0 / MOTOR_GEAR_RATIO;
         wheelVelocityRPM += VEL_ALPHA * (rawVelocityRPM - wheelVelocityRPM);
     }
@@ -342,6 +314,7 @@ public class ShooterPSV {
             targetAngle = baseAngle;
 
             motorShooter.setPower(0);
+            motorShooter2.setPower(0);
             return;
         }
 
@@ -430,6 +403,7 @@ public class ShooterPSV {
 
         if (!on) {
             motorShooter.setPower(0);
+            motorShooter2.setPower(0);
             return;
         }
 
@@ -437,14 +411,18 @@ public class ShooterPSV {
         outPower = Range.clip(outPower, MIN_CMD, 1.0);
 
         motorShooter.setPower(outPower);
+        motorShooter2.setPower(outPower);
     }
 
     // ===== on/off =====
     public void on() {
+        motorShooter.setMotorEnable();
+        motorShooter2.setMotorEnable();
         enabled = true;
         on = true;
 
         motorShooter.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+        motorShooter2.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
 
         prevInBand = ready(DROP_THRESHOLD);
         integral = 0.0;
@@ -457,8 +435,10 @@ public class ShooterPSV {
     public void off() {
         on = false;
         motorShooter.setPower(0);
+        motorShooter2.setPower(0);
 
         motorShooter.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
+        motorShooter2.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
 
         targetRPM = 0.0;
         POWER = 0.0;
@@ -475,6 +455,7 @@ public class ShooterPSV {
         if (enabled) return;
 
         motorShooter.setMotorDisable();
+        motorShooter2.setMotorDisable();
     }
 
     // ===== API for teleop =====
@@ -484,10 +465,11 @@ public class ShooterPSV {
 
     public void setMotorPower(double power) {
         motorShooter.setPower(power);
+        motorShooter2.setPower(power);
     }
 
     public double getTicksPerSec() {
-        return motorShooter.getVelocity();
+        return (motorShooter.getVelocity() + motorShooter2.getVelocity()) / 2.0;
     }
 
     public double getRPM() {
@@ -539,6 +521,7 @@ public class ShooterPSV {
         telemetry.addData("[ShooterPSV] TargetRPM", "%.0f", TARGET);
         telemetry.addData("[ShooterPSV] ActualRPM", "%.0f", wheelVelocityRPM);
         telemetry.addData("[ShooterPSV] Error", "%.0f", TARGET - wheelVelocityRPM);
+        telemetry.addData("[ShooterPSV] Ticks/s M1 / M2", "%.0f / %.0f", motorShooter.getVelocity(), motorShooter2.getVelocity());
         telemetry.addData("[ShooterPSV] Power", "%.3f", POWER);
         telemetry.addData("[ShooterPSV] Angle", "%.3f", targetAngle);
         telemetry.addData("[ShooterPSV] Distance / filtrata", "%.1f / %.1f", distance, dbg_distFilt);

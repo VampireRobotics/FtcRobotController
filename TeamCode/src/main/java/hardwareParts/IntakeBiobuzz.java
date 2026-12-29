@@ -48,8 +48,8 @@ public class  IntakeBiobuzz {
     public static boolean FLOWER_ENABLED = true;
     public static final double FLOWER_DOWN = 0.38;
     public static final double FLOWER_UP   = 0.8;
-    public static double STOPPER_BLOCAT  = 0.175;
-    public static double STOPPER_DESCHIS = 0;
+    public static double STOPPER_BLOCAT  = 0.15; //0,175
+    public static double STOPPER_DESCHIS = 0.011;
     public static double Ll_apriltag = 0.82;
     public static double LL_bile = 0.15;
 
