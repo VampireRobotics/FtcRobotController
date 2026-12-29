@@ -194,7 +194,6 @@ public class  IntakeBiobuzz {
         pinionRight.setPosition(0);
     }
 
-    //citeste real time amperajul motorului in fiecare loop
     public boolean updateTransferDetector(boolean transferActive) {
         transferDetector.fullAmps = TRANSFER_FULL_AMPS;
         transferDetector.holdMs   = TRANSFER_HOLD_MS;
@@ -207,12 +206,10 @@ public class  IntakeBiobuzz {
         return transferDetector.isFull();
     }
 
-    //ia amperajul citit si l reduce la o varianta mai buna (ex din 7,4596786978 in 7.46)
     public double getTransferFilteredAmps() {
         return transferDetector.getFiltered();
     }
 
-    //reseteaza valoarea citita dupa ce pollenul e shootat
     public void rearmTransferDetector() {
         transferDetector.rearm();
     }
