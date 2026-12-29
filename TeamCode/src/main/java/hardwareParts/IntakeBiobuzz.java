@@ -27,16 +27,12 @@ public class  IntakeBiobuzz {
     public Servo pinionRight;
     public Servo stopper;
     public Servo servoll;
-    /** true = Limelight inclinat spre AprilTag-urile HIVE-ului (Ll_apriltag), false = spre bile (LL_bile). */
     private boolean llPeTaguri = true;
-
-    /** Muta servo-ul Limelight-ului intre cele doua pozitii: AprilTag <-> bile. */
     public void toggleLimelightServo() {
         llPeTaguri = !llPeTaguri;
         servoll.setPosition(llPeTaguri ? Ll_apriltag : LL_bile);
     }
 
-    /** true = pozitia AprilTag (Ll_apriltag), false = pozitia bile (LL_bile). */
     public void setLimelightServo(boolean peTaguri) {
         llPeTaguri = peTaguri;
         servoll.setPosition(llPeTaguri ? Ll_apriltag : LL_bile);
@@ -44,7 +40,6 @@ public class  IntakeBiobuzz {
 
     public boolean isLimelightPeTaguri() { return llPeTaguri; }
     public Servo servoFlower;
-    /** false = servoul de floare NU primeste nicio comanda (nici in init, nici in teleop). Pune true doar cand ansamblul e montat corect. */
     public static boolean FLOWER_ENABLED = true;
     public static final double FLOWER_DOWN = 0.38;
     public static final double FLOWER_UP   = 0.8;
@@ -56,15 +51,12 @@ public class  IntakeBiobuzz {
     private boolean flowerIsDown = false;
 
     public static final double TICKS_PER_REV = 28;
-    public static final double GEAR_RATIO_Transfer = 0.55; // aceeasi reductie ca intake-ul; RPM-urile de transfer sunt acum la iesire
+    public static final double GEAR_RATIO_Transfer = 0.55;
     public static final double GEAR_RATIO_Intake = 0.96;
 
-    /** PIDF de viteza pentru intake (RUN_USING_ENCODER). Toate 0 = ramane PIDF-ul implicit al SDK. Setat de AutoTuneIntake. */
     public static PIDFCoefficients intakePID = new PIDFCoefficients(28.1990, 2.81990, 0.0, 20.7842); // vechi: 26.5686, 2.65686, 0.0, 13.1203
-    /** PIDF de viteza pentru transfer (RUN_USING_ENCODER). Toate 0 = ramane PIDF-ul implicit al SDK. Setat de AutoTuneTransfer. */
     public static PIDFCoefficients transferPID = new PIDFCoefficients(3.93583, 1.18075, 0.0, 14.6859); // vechi: 3.74469, 0.752682, 0.0, 13.9727
 
-    // ===== Detectie "transfer plin" (4 bile ~7.25A) din curentul motorului de transfer =====
     public static double TRANSFER_FULL_AMPS = 8.5;
     public static long TRANSFER_HOLD_MS = 250;
     public static long TRANSFER_INRUSH_MS = 350;
@@ -187,7 +179,7 @@ public class  IntakeBiobuzz {
     }
 
     public void shoot() {
-        setTransferRPM(1625);//6000//2200//1900
+        setTransferRPM(1600);//6000//2200//1900
         setIntakeRPM(800);//6000//825
         stopper.setPosition(STOPPER_DESCHIS);
         pinionLeft.setPosition(0.35);
@@ -202,13 +194,7 @@ public class  IntakeBiobuzz {
         pinionRight.setPosition(0);
     }
 
-    /**
-     * Citeste curentul motorului de transfer si actualizeaza detectorul.
-     * Detecteaza 4 bile (~8.5A) din curentul transferului (fara reverse).
-     *
-     * @param transferActive true cat timp transferul merge in directie pozitiva
-     * @return true cand s-au detectat 4 bile (ramane true pana la rearmTransferDetector())
-     */
+    //citeste real time amperajul motorului in fiecare loop
     public boolean updateTransferDetector(boolean transferActive) {
         transferDetector.fullAmps = TRANSFER_FULL_AMPS;
         transferDetector.holdMs   = TRANSFER_HOLD_MS;
@@ -221,10 +207,12 @@ public class  IntakeBiobuzz {
         return transferDetector.isFull();
     }
 
+    //ia amperajul citit si l reduce la o varianta mai buna (ex din 7,4596786978 in 7.46)
     public double getTransferFilteredAmps() {
         return transferDetector.getFiltered();
     }
 
+    //reseteaza valoarea citita dupa ce pollenul e shootat
     public void rearmTransferDetector() {
         transferDetector.rearm();
     }

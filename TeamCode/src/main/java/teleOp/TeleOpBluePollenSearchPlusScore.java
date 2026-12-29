@@ -79,8 +79,8 @@ public class TeleOpBluePollenSearchPlusScore extends LinearOpMode {
 
 
         turela   = new TurelaBioBuzz(hardwareMap);
-        turelaLL = new TurelaServo(hardwareMap, telemetry);
-        turelatest = new TurelaServo(hardwareMap, telemetry);
+        //turelaLL = new TurelaServo(hardwareMap, telemetry);
+        //turelatest = new TurelaServo(hardwareMap, telemetry);
 
 
         // ===== Limelight pose =====
@@ -119,8 +119,8 @@ public class TeleOpBluePollenSearchPlusScore extends LinearOpMode {
         turela.init();
 
         turelaLL.init();
-        turelaLL.initBlue();
-        turelaLL.aimActive = false;
+        //turelaLL.initBlue();
+        //turelaLL.aimActive = false;
 
         turelatest.init();
 
@@ -163,7 +163,7 @@ public class TeleOpBluePollenSearchPlusScore extends LinearOpMode {
         useDynamicPower = false;
 
         turela.stopTracking();
-        turelaLL.aimActive = false;
+        //turelaLL.aimActive = false;
 
         prevLeftStickBtn = gamepad1.left_stick_button;
 
@@ -182,7 +182,7 @@ public class TeleOpBluePollenSearchPlusScore extends LinearOpMode {
             // CROSS = START shooter + ODO turret + dynamic power ON
             if (gamepad1.crossWasPressed()) {
                 useLimelightTurret = false;
-                turelaLL.aimActive = false;
+                //turelaLL.aimActive = false;
 
                 turela.startTracking();
                 useDynamicPower = true;
@@ -195,7 +195,7 @@ public class TeleOpBluePollenSearchPlusScore extends LinearOpMode {
             // CIRCLE = pose reset
             if (gamepad1.circleWasPressed()) {
                 useLimelightTurret = false;
-                turelaLL.aimActive = false;
+                //turelaLL.aimActive = false;
 //Andrei suge
                 Pose circlePose = new Pose(17.121495327102803, 65, Math.toRadians(180));//67.4392523364486
 
@@ -220,13 +220,13 @@ public class TeleOpBluePollenSearchPlusScore extends LinearOpMode {
                     useDynamicPower = false;
 
                     if (!limelightStarted) {
-                        turelaLL.start();
+                        //turelaLL.start();
                         limelightStarted = true;
                     }
-                    turelaLL.enableSearch();
-                    turelaLL.aimActive = true;
+                    //turelaLL.enableSearch();
+                    //turelaLL.aimActive = true;
                 } else {
-                    turelaLL.aimActive = false;
+                    //turelaLL.aimActive = false;
                     turelaLL.init();
 
                     turela.startTracking();
@@ -253,7 +253,7 @@ public class TeleOpBluePollenSearchPlusScore extends LinearOpMode {
             // DPAD DOWN = EMERGENCY turret fix
             if (gamepad1.dpadDownWasPressed()) {
                 useLimelightTurret = false;
-                turelaLL.aimActive = false;
+                //turelaLL.aimActive = false;
                 turelaLL.init();
 
                 turela.returnToZero();
@@ -319,7 +319,7 @@ public class TeleOpBluePollenSearchPlusScore extends LinearOpMode {
             else if (polenActiv && driveToPolen.vreaIntake()) intake.setIntakeRPM(PolenSearchDrive.INTAKE_RPM);
             else intake.stop();
 
-            if (gamepad1.optionsWasPressed()) turelatest.unghiMax();
+            //if (gamepad1.optionsWasPressed()) turelatest.unghiMax();
             //if (gamepad1.shareWasPressed())   turelatest.unghiMin();
 
 

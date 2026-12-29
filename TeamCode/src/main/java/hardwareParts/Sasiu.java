@@ -25,40 +25,22 @@ import autotune.GainStore;
 @Configurable
 public class Sasiu {
 
-    // ===== Calibrare (setate de AutoTuneDrive; valorile implicite = comportamentul vechi) =====
-    /** Putere minima ca roata sa porneasca (se adauga peste orice comanda nenula). */
     public static double DRIVE_KS = 0.0824295; // vechi: 0.073
-    /** Echilibru stanga/dreapta: stanga *= (1 - B), dreapta *= (1 + B), ca robotul sa mearga drept. */
     public static double DRIVE_BALANCE = 0.0152481; // vechi: 0.0037
-
-    /** Heading lock: cand stick-ul de rotire e lasat, robotul tine directia (IMU din Control Hub). */
     public static boolean HEADING_LOCK = false;
     public static double HEADING_KP = 0.0501878;   // putere per grad (vechi: 0.108)
     public static double HEADING_KD = 0.00913363;   // putere per grad/s (vechi: 0.017)
-    /** Semnul vitezei de yaw cand turn > 0 (masurat de AutoTuneDrive). */
     public static double TURN_YAW_SIGN = -1.0;
     public static double HEADING_DEADBAND = 0.05;
     public static double HEADING_MAX_POWER = 0.6;
-    /** Directia retinuta se ia abia dupa ce robotul aproape s-a oprit din rotit (grade/s). */
     public static double HEADING_CAPTURE_RATE = 30.0;
-
-    /** Montarea Control Hub-ului pe robot (pentru IMU). */
     public static RevHubOrientationOnRobot.LogoFacingDirection IMU_LOGO = RevHubOrientationOnRobot.LogoFacingDirection.FORWARD;
     public static RevHubOrientationOnRobot.UsbFacingDirection IMU_USB = RevHubOrientationOnRobot.UsbFacingDirection.UP;
-
-    // ===== Velocity mode (SDK RUN_USING_ENCODER per wheel; set by AutoTuneDriveVel) =====
-    /** Switch: true = wheels follow a target speed (needs a saved AutoTuneDriveVel); false = raw power (old behaviour).
-     *  OFF: the drive motors' encoder ports hold the ODOMETRY PODS, not the motor encoders, so a hub velocity loop
-     *  would regulate on pod ticks (or on nothing, for the port with no pod) -> runaway / wrong speeds. */
     public static boolean VELOCITY_MODE = false;
-    /** Wheel speed (ticks/s) that a full stick command maps to. 0 = never tuned -> velocity mode is ignored. */
     public static double DRIVE_MAX_TPS = 0.0;
-    /** Per-wheel hub F (= 32767 / that wheel's max ticks/s), order lf, lr, rf, rr. */
     public static double VEL_F_LF = 0.0, VEL_F_LR = 0.0, VEL_F_RF = 0.0, VEL_F_RR = 0.0;
-    /** P = VEL_P_FRAC * F, I = VEL_I_FRAC * P. */
     public static double VEL_P_FRAC = 0.1;
     public static double VEL_I_FRAC = 0.1;
-
     private boolean velApplied = false;
     private double appliedPFrac = Double.NaN, appliedIFrac = Double.NaN;
     private double appliedF0 = Double.NaN, appliedF1 = Double.NaN, appliedF2 = Double.NaN, appliedF3 = Double.NaN;
@@ -76,9 +58,6 @@ public class Sasiu {
     private boolean holdValid = false;
     private double holdHeadingDeg = 0.0;
 
-    //   public Servo pinionLeft;
-    //   public Servo pinionRight;
-
     public Sasiu(HardwareMap hardwaremap, Telemetry telemetry) {
         this.hardwaremap = hardwaremap;
         this.telemetry = telemetry;
@@ -88,9 +67,6 @@ public class Sasiu {
         leftFront  = hardwaremap.get(DcMotor.class,"leftFront");
         leftRear   = hardwaremap.get(DcMotor.class,"leftRear");
 
-
-        // Aceleasi directii ca in pedro/Constants.java. Fara ele, cand Pedro NU e creat (ex. AutoTune),
-        // partea stanga ramane FORWARD si "rotire pe loc" devine mers in spate.
         leftFront.setDirection(DcMotor.Direction.REVERSE);
         leftRear.setDirection(DcMotor.Direction.REVERSE);
         rightFront.setDirection(DcMotor.Direction.FORWARD);
@@ -101,24 +77,14 @@ public class Sasiu {
         leftFront.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         leftRear.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
 
-        GainStore.applyDrive(); // calibrarea salvata de AutoTuneDrive (daca exista)
-        GainStore.applyDriveVel(); // PIDF de viteza salvat de AutoTuneDriveVel (daca exista)
-
-       /*pinionLeft = hardwaremap.get(Servo.class, "pinionLeft");
-       pinionRight = hardwaremap.get(Servo.class, "pinionRight");*/
+        GainStore.applyDrive();
+        GainStore.applyDriveVel();
     }
 
     public double getSpeed() {
         return speed;
     }
 
-    // ===== IMU =====
-    /**
-     * Hub-ul e montat inclinat (pitch) pe axa stanga-dreapta. Pornim de la orientarea
-     * IMU_LOGO / IMU_USB (logo spre fata, USB sus) si o rotim cu IMU_PITCH_DEG in jurul axei X
-     * (dreapta) a robotului. +45 = logo spre fata si in sus, USB sus si spre spate.
-     * Daca yaw-ul iese cu semn gresit sau nu e +90 la o rotatie de 90 grade spre stanga, schimba semnul.
-     */
     public static boolean IMU_TILTED = true;
     public static double IMU_PITCH_DEG = 45.0;
 
@@ -131,7 +97,6 @@ public class Sasiu {
         return new RevHubOrientationOnRobot(Quaternion.fromMatrix(tilt.multiplied(base), 0L));
     }
 
-    /** Porneste IMU-ul din Control Hub (numele "imu" din configuratie). Returneaza false daca lipseste. */
     public boolean initImu() {
         if (imu != null) return true;
         try {
@@ -146,23 +111,19 @@ public class Sasiu {
         }
     }
 
-    /** Directia robotului (grade, trigonometric pozitiv, -180..180). */
     public double getHeadingDeg() {
         return imu == null ? 0.0 : imu.getRobotYawPitchRollAngles().getYaw(AngleUnit.DEGREES);
     }
 
-    /** Viteza de rotatie (grade/s, trigonometric pozitiv). */
     public double getYawRateDps() {
         return imu == null ? 0.0 : imu.getRobotAngularVelocity(AngleUnit.DEGREES).zRotationRate;
     }
 
-    /** Fixeaza directia pe care o tine heading lock-ul. */
     public void holdHeading(double headingDeg) {
         holdHeadingDeg = headingDeg;
         holdValid = true;
     }
 
-    /** Comanda de rotire (unitatea lui "turn" fara scalarea cu speed) care duce robotul spre targetDeg. */
     public double headingTurnPower(double targetDeg) {
         double err = TurelaBioBuzz.wrap180(targetDeg - getHeadingDeg());
         double ccw = HEADING_KP * err - HEADING_KD * getYawRateDps();
@@ -177,13 +138,12 @@ public class Sasiu {
         }
         if (imu == null && !initImu()) return turn;
         if (!holdValid) {
-            if (Math.abs(getYawRateDps()) > HEADING_CAPTURE_RATE) return 0.0; // lasa-l sa se opreasca
+            if (Math.abs(getYawRateDps()) > HEADING_CAPTURE_RATE) return 0.0;
             holdHeading(getHeadingDeg());
         }
         return headingTurnPower(holdHeadingDeg) / speed;
     }
 
-    /** kS + echilibru; pastreaza 0 = 0 si limiteaza la +/-1. */
     private static double shape(double p, double sideScale) {
         p *= sideScale;
         if (Math.abs(p) < 1e-3) return 0.0;
@@ -191,7 +151,6 @@ public class Sasiu {
         return Math.signum(p) * (DRIVE_KS + (1.0 - DRIVE_KS) * mag);
     }
 
-    /** Puteri direct pe roti (dupa kS si echilibru); folosit si de AutoTuneDrive. */
     public void setWheelPowers(double lf, double lr, double rf, double rr) {
         if (velApplied) leaveVelocityMode();
         double left = 1.0 - DRIVE_BALANCE, right = 1.0 + DRIVE_BALANCE;
@@ -221,7 +180,6 @@ public class Sasiu {
         }
     }
 
-    /** True only when the switch is on AND a tuned velocity calibration exists (otherwise stay on raw power). */
     public static boolean velocityActive() {
         return VELOCITY_MODE && DRIVE_MAX_TPS > 100
                 && VEL_F_LF > 0 && VEL_F_LR > 0 && VEL_F_RF > 0 && VEL_F_RR > 0;
@@ -231,7 +189,6 @@ public class Sasiu {
         return new DcMotorEx[]{(DcMotorEx) leftFront, (DcMotorEx) leftRear, (DcMotorEx) rightFront, (DcMotorEx) rightRear};
     }
 
-    /** Writes the tuned velocity PIDF to the four wheels (only when a value changed). */
     private void applyVelocityPidf() {
         if (appliedPFrac == VEL_P_FRAC && appliedIFrac == VEL_I_FRAC && appliedF0 == VEL_F_LF
                 && appliedF1 == VEL_F_LR && appliedF2 == VEL_F_RF && appliedF3 == VEL_F_RR) return;
@@ -246,7 +203,6 @@ public class Sasiu {
         appliedF0 = VEL_F_LF; appliedF1 = VEL_F_LR; appliedF2 = VEL_F_RF; appliedF3 = VEL_F_RR;
     }
 
-    /** Wheel commands in -1..1 (same meaning as power) -> target speed through the hub velocity loop. */
     public void setWheelVelocities(double lf, double lr, double rf, double rr) {
         if (!velApplied) {
             for (DcMotorEx m : wheelsEx()) m.setMode(DcMotor.RunMode.RUN_USING_ENCODER);

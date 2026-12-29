@@ -1,360 +1,323 @@
 package hardwareParts;
 
-import com.qualcomm.hardware.limelightvision.LLResult;
-import com.qualcomm.hardware.limelightvision.LLResultTypes;
-import com.qualcomm.hardware.limelightvision.Limelight3A;
+import com.acmerobotics.dashboard.config.Config;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.hardware.Servo;
-import com.qualcomm.robotcore.util.ElapsedTime;
+import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.robotcore.external.Telemetry;
 
-import java.util.List;
-
+@Config
 public class TurelaServo {
 
-    // ================= HARDWARE ==================
+    public interface PoseProvider {
+        boolean isReady();
+        double getHeadingRad();
+        double getX();
+        double getY();
+    }
+
+    private PoseProvider poseProvider = null;
+
+    public void setPoseProvider(PoseProvider provider) {
+        this.poseProvider = provider;
+    }
+
+    private CalculateTargetPower targetPower = null;
+
+    public void setCalculateTargetPower(CalculateTargetPower calc) {
+        this.targetPower = calc;
+    }
+
+    private Telemetry telemetry = null;
+
+    public void setTelemetry(Telemetry telemetry) {
+        this.telemetry = telemetry;
+    }
+
+    private void telLine(String s) {
+        if (telemetry != null) telemetry.addLine(s);
+    }
+
+    private void telData(String k, String fmt, Object... args) {
+        if (telemetry != null) telemetry.addData(k, fmt, args);
+    }
+
+    private void telData(String k, Object v) {
+        if (telemetry != null) telemetry.addData(k, v);
+    }
+
+    private double lastHeadingDeg = 0.0;
+    private double lastX = 0.0;
+    private double lastY = 0.0;
+
+    private double readHeadingDegRaw() {
+        if (poseProvider == null || !poseProvider.isReady()) return lastHeadingDeg;
+        lastHeadingDeg = Math.toDegrees(poseProvider.getHeadingRad());
+        return lastHeadingDeg;
+    }
+
+    private double readX() {
+        if (poseProvider == null || !poseProvider.isReady()) return lastX;
+        lastX = poseProvider.getX();
+        return lastX;
+    }
+
+    private double readY() {
+        if (poseProvider == null || !poseProvider.isReady()) return lastY;
+        lastY = poseProvider.getY();
+        return lastY;
+    }
+
+    public static double wrap360(double deg) {
+        deg %= 360.0;
+        if (deg < 0) deg += 360.0;
+        return deg;
+    }
+
+    public static double wrap180(double deg) {
+        deg = wrap360(deg);
+        if (deg > 180.0) deg -= 360.0;
+        return deg;
+    }
+
+    public static double headingToTargetDeg(
+            double currentx, double currenty,
+            double targetx, double targety) {
+
+        double dx = targetx - currentx;
+        double dy = targety - currenty;
+        return wrap360(Math.toDegrees(Math.atan2(dy, dx)));
+    }
+
     public final Servo servoTurela;
-    public final Limelight3A limelight;
-    public final Telemetry telemetry;
+    public final Servo servoTurela2;
+    public boolean turelaStart = false;
+    public double targetx = 0.0;
+    public double targety = 0.0;
 
-    // ================= RANGE MECANIC (VIRTUAL) =================
-    public static final double MIN_DEG = -55.0;
-    public static final double MAX_DEG = 35.0;
+    public void setTarget(double x, double y, double deg) {
+        targetx = x;
+        targety = y;
+    }
 
-    // ================= SERVO MAPPING =================
-    public static double SERVO_HOME_POS = 0.50;
-    public static double SERVO_MIN_POS  = 0.20;
-    public static double SERVO_MAX_POS  = 0.80;
+    public double currentx = 0.0;
+    public double currenty = 0.0;
 
-    // grade/sec la power = 1
-    public static double SERVO_DEG_PER_SEC_AT_FULL = 260.0;
+    public double headingRawDeg = 0.0;
+    public double headingCopyDeg = 0.0;
+    public double headingWrappedDeg = 0.0;
 
-    // ================= SEARCH =================
-    public static double SEARCH_POWER = 0.10;
-    public static double SEARCH_KICK_POWER = 0.20;
-    public static int    SEARCH_KICK_MS = 150;
-    public static double SEARCH_FLIP_PERIOD = 0.50; // sec
+    public double targetHeadingDeg = 0.0;
+    public double errorDeg = 0.0;
+    public double turretAngleDeg = 0.0;
 
-    private int searchDir = 1;
-    private long searchKickUntilMs = 0;
-    private final ElapsedTime searchTimer = new ElapsedTime();
+    public double precizie = 2.0;
+    public static double startangle = 0.0;
 
-    // ================= AIM =================
-    public static double AIM_KP = 0.020;
-    public static double AIM_MAX_POWER = 0.22;
-    public static double AIM_MIN_POWER = 0.10;
-    public static double AIM_DEADBAND_DEG = 5.0;
-    public static double LOCK_TOLERANCE_DEG = 5.0;
+    //pozitii netestate trebuie calibrate pt servourile noi
+    public static double SERVO_CENTER       = 0.5;
+    public static double DEG_TO_SERVO_RIGHT = 0.32 / 90.0;   // panta spre 0.82
+    public static double DEG_TO_SERVO_LEFT  = 0.50 / 100.0;  // panta spre 0.0
+    public static boolean POSITIVE_ANGLE_DECREASES_SERVO = true;
 
-    // ================= INIT SELECT =================
-    public int selectedMode = 0;   // 0 = BLUE, 1 = RED
-    public boolean locked = false;
+    //Min si max netesteate
+    public double minServo = 0.1;//0.15
+    public double maxServo = 0.82;
 
-    public int pipeline = 0;
-    public int targetID = 20;
+    public static double HOME_POS = 0.5;
+    public double servoposition = 0.5;
+    public double servoStep = 0.01;
+    private double lastTargetHeadingDeg = 0.0;
+    public boolean servoSaturat = false;
+    public double servoNeclipat = 0.5;
+    private double manualTrim = 0.0;
+    public double manualTrimMax = 0.50;
 
-    private boolean dpadLeftPrev = false, dpadRightPrev = false, aPrev = false;
-    private boolean crossPrev = false;
+    public static double TRIM_CONTINUOUS_STEP = 0.01;
 
-    // ================= STATE =================
-    public boolean aimActive = false;
-    public boolean searchEnabled = false;
-    private boolean targetLocked = false;
+    public void trimLeft() {
+        manualTrim += servoStep;
+        manualTrim = Range.clip(manualTrim, -manualTrimMax, manualTrimMax);
+    }
 
-    // ================= VIRTUAL ENCODER =================
-    private double curDeg = 0.0;
-    private double curServoPos = SERVO_HOME_POS;
-    private final ElapsedTime loopTimer = new ElapsedTime();
+    public void trimRight() {
+        manualTrim -= servoStep;
+        manualTrim = Range.clip(manualTrim, -manualTrimMax, manualTrimMax);
+    }
 
-    // ================= CONSTRUCTOR =================
-    public TurelaServo(HardwareMap hw, Telemetry t) {
-        telemetry = t;
+    public void trimLeftContinuous() {
+        manualTrim += TRIM_CONTINUOUS_STEP;
+        manualTrim = Range.clip(manualTrim, -manualTrimMax, manualTrimMax);
+    }
+
+    public void trimRightContinuous() {
+        manualTrim -= TRIM_CONTINUOUS_STEP;
+        manualTrim = Range.clip(manualTrim, -manualTrimMax, manualTrimMax);
+    }
+
+    public void resetTrim() {
+        manualTrim = 0.0;
+    }
+
+    public double getManualTrim() {
+        return manualTrim;
+    }
+    private void setServos(double pos) {
+        servoTurela.setPosition(pos);
+        servoTurela2.setPosition(pos);
+    }
+
+    private boolean turelaFixaActive = false;
+    public double fixaPos = 0.5;
+    public boolean isTurelaFixaActive() {
+        return turelaFixaActive;
+    }
+    public void enableTurelaFixa() {
+        turelaFixaActive = true;
+        turelaStart = false;
+        manualTrim = 0.0;
+
+        servoposition = Range.clip(fixaPos, minServo, maxServo);
+        setServos(servoposition);
+    }
+
+    public void turelaFixa() {
+        enableTurelaFixa();
+    }
+
+    public void disableTurelaFixa() {
+        turelaFixaActive = false;
+    }
+
+    public TurelaServo(HardwareMap hw) {
         servoTurela = hw.get(Servo.class, "servoTurela");
-        limelight = hw.get(Limelight3A.class, "limelight");
+        servoTurela2 = hw.get(Servo.class, "servoTurela2");
     }
 
-    // ================= INIT =================
     public void init() {
-        // du-te instant la mijloc
-        servoTurela.setPosition(SERVO_HOME_POS);
-
-        // sincronizează starea internă cu poziția reală
-        curServoPos = SERVO_HOME_POS;
-        curDeg = 0.0;
-
-        // oprește acțiuni
-        aimActive = false;
-        searchEnabled = false;
-        targetLocked = false;
-
-        searchDir = 1;
-        searchTimer.reset();
-        searchKickUntilMs = 0;
-
-        loopTimer.reset();
+        servoposition = HOME_POS;
+        manualTrim = 0.0;
+        turelaFixaActive = false;
+        turelaStart = false;
+        setServos(servoposition);
     }
 
-    public void start() {
-        limelight.pipelineSwitch(pipeline);
-        limelight.start();
-
-        searchDir = 1;
-        searchTimer.reset();
-        searchKickUntilMs = 0;
-
-        loopTimer.reset();
-
-        targetLocked = false;
+    public void enableSearchOdometrie() {
+        turelaFixaActive = false;
+        turelaStart = true;
     }
 
-    public void stop() {
-        aimActive = false;
-        searchEnabled = false;
-        targetLocked = false;
-        applyPower(0);
+    public void disableSearchOdometrie() {
+        turelaStart = false;
+        servoposition = HOME_POS;
+        manualTrim = 0.0;
+        setServos(servoposition);
     }
 
-    // ================= INIT LOOP (SELECT BLUE/RED + LOCK) =================
-    public void init_loop(boolean dl, boolean dr, boolean a) {
-
-        if (!locked) {
-            if (dr && !dpadRightPrev) selectedMode = 1;
-            if (dl && !dpadLeftPrev) selectedMode = 0;
-            if (a && !aPrev) locked = true;
-
-            dpadLeftPrev = dl;
-            dpadRightPrev = dr;
-            aPrev = a;
-
-            if (selectedMode == 0) {
-                pipeline = 0;
-                targetID = 20;
-            } else {
-                pipeline = 4;
-                targetID = 24;
-            }
-
-            limelight.pipelineSwitch(pipeline);
-        }
-
-        telemetry.addLine("=== SELECT GOAL IN INIT (SERVO) ===");
-        telemetry.addData("Mode", selectedMode == 0 ? "BLUE" : "RED");
-        telemetry.addData("Pipeline", pipeline);
-        telemetry.addData("TargetID", targetID);
-        telemetry.addData("deg", "%.1f", curDeg);
-        telemetry.addData("min/max deg", "%.1f / %.1f", MIN_DEG, MAX_DEG);
-        telemetry.addLine(locked ? "LOCKED — apasa START" : "DPAD L/R + A pentru LOCK");
+    public void setServoPosition(double pos) {
+        servoTurela.setPosition(pos);
+        servoTurela2.setPosition(pos);
     }
 
-    // ================= PRESETS =================
-    public void initBlue() {
-        selectedMode = 0;
-        pipeline = 0;
-        targetID = 20;
-        locked = true;
+    private double angleToServo(double angleDeg) {
+        boolean angleSidePositive = angleDeg > 0;
 
-        limelight.pipelineSwitch(pipeline);
+        boolean goesToLowServo = POSITIVE_ANGLE_DECREASES_SERVO == angleSidePositive;
 
-        aimActive = false;
-        searchEnabled = false;
-        targetLocked = false;
+        double slope = goesToLowServo ? DEG_TO_SERVO_LEFT : DEG_TO_SERVO_RIGHT;
+        double signedStep = Math.abs(angleDeg) * slope;
 
-        searchDir = 1;
-        searchTimer.reset();
-        searchKickUntilMs = 0;
-
-        loopTimer.reset();
+        return goesToLowServo ? (SERVO_CENTER - signedStep)
+                : (SERVO_CENTER + signedStep);
     }
 
-    public void initRed() {
-        selectedMode = 1;
-        pipeline = 4;
-        targetID = 24;
-        locked = true;
-
-        limelight.pipelineSwitch(pipeline);
-
-        aimActive = false;
-        searchEnabled = false;
-        targetLocked = false;
-
-        searchDir = 1;
-        searchTimer.reset();
-        searchKickUntilMs = 0;
-
-        loopTimer.reset();
-    }
-
-    // ================= LOOP =================
     public void loop() {
 
-        // dacă nu vrei nimic, stai pe loc
-        if (!aimActive && !searchEnabled) {
-            targetLocked = false;
-            applyPower(0);
+        currentx = readX();
+        currenty = readY();
+
+        headingRawDeg = readHeadingDegRaw();
+        headingCopyDeg = headingRawDeg + startangle;
+        headingWrappedDeg = wrap360(headingCopyDeg);
+
+        if (targetPower != null) {
+            targetPower.updateFromTurela(currentx, currenty, headingWrappedDeg);
+            targetPower.updateTarget(targetx, targety);
+        }
+
+        if (turelaFixaActive) {
+            servoposition = Range.clip(fixaPos, minServo, maxServo);
+            setServos(servoposition);
+
+            telLine("=== TURELA EMERGENCY FIX ===");
+            telData("FixPos", "%.3f", fixaPos);
+            telData("Servo Pos", "%.3f", servoposition);
+            telData("Current X", "%.2f", currentx);
+            telData("Current Y", "%.2f", currenty);
+            telData("Heading WRAPPED (deg)", "%.2f", headingWrappedDeg);
+
+            if (targetPower != null) {
+                telData("Dist (in)", "%.2f", targetPower.getDistance());
+                telData("Shooter Power RAW", "%.3f", targetPower.getPowerRaw());
+                telData("Shooter Power FILT", "%.3f", targetPower.getPower());
+            }
             return;
         }
 
-        // ===== detectie AprilTag strict pe ID selectat =====
-        boolean hasTarget = false;
-        double txDeg = 0.0;
+        if (!turelaStart) return;
 
-        LLResult res = limelight.getLatestResult();
-        if (res != null && res.isValid()) {
-            List<LLResultTypes.FiducialResult> fid = res.getFiducialResults();
-            if (fid != null) {
-                for (LLResultTypes.FiducialResult f : fid) {
-                    if (f.getFiducialId() == targetID) {
-                        hasTarget = true;
-                        txDeg = f.getTargetXDegrees();
-                        break;
-                    }
-                }
-            }
+        double dx = targetx - currentx;
+        double dy = targety - currenty;
+
+        if (Math.abs(dx) > 1e-6 || Math.abs(dy) > 1e-6) {
+            lastTargetHeadingDeg =
+                    headingToTargetDeg(currentx, currenty, targetx, targety);
         }
 
-        double power = 0.0;
-        long now = System.currentTimeMillis();
+        targetHeadingDeg = lastTargetHeadingDeg;
+        errorDeg = wrap180(targetHeadingDeg - headingWrappedDeg);
 
-        if (hasTarget) {
+        turretAngleDeg = errorDeg;
 
-            // dacă aim e activ -> P control pe tx
-            if (aimActive) {
-                double err = txDeg;
-
-                if (Math.abs(err) <= AIM_DEADBAND_DEG) {
-                    power = 0.0;
-                } else {
-                    power = -AIM_KP * err;
-
-                    if (power > AIM_MAX_POWER) power = AIM_MAX_POWER;
-                    if (power < -AIM_MAX_POWER) power = -AIM_MAX_POWER;
-
-                    if (Math.abs(power) < AIM_MIN_POWER) {
-                        power = Math.copySign(AIM_MIN_POWER, power);
-                    }
-                }
-
-                // limite mecanice
-                if (curDeg >= MAX_DEG && power > 0) power = 0;
-                if (curDeg <= MIN_DEG && power < 0) power = 0;
-            } else {
-                // dacă doar cauți (searchEnabled) dar nu vrei aim, stai când îl vezi
-                power = 0.0;
-            }
-
-            targetLocked = (Math.abs(txDeg) < LOCK_TOLERANCE_DEG);
-
-            // când vede target: oprește reset-ul de search
-            searchTimer.reset();
-            searchKickUntilMs = 0;
-
-        } else if (searchEnabled) {
-
-            targetLocked = false;
-
-            boolean changedDir = false;
-
-            // flip periodic
-            if (searchTimer.seconds() >= SEARCH_FLIP_PERIOD) {
-                searchTimer.reset();
-                searchDir *= -1;
-                changedDir = true;
-            }
-
-            // bounce între min/max
-            if (curDeg >= MAX_DEG) { searchDir = -1; changedDir = true; }
-            if (curDeg <= MIN_DEG) { searchDir =  1; changedDir = true; }
-
-            if (changedDir) {
-                searchKickUntilMs = now + SEARCH_KICK_MS; // kick doar la schimbare
-            }
-
-            power = searchDir * SEARCH_POWER;
-
-            // kickstart
-            if (now < searchKickUntilMs) {
-                power = searchDir * SEARCH_KICK_POWER;
-            }
-
-            // hard stop
-            if (curDeg >= MAX_DEG && power > 0) power = 0;
-            if (curDeg <= MIN_DEG && power < 0) power = 0;
-
+        double baseServo;
+        if (Math.abs(turretAngleDeg) < precizie) {
+            baseServo = SERVO_CENTER;
         } else {
-            // aimActive true, dar search off și nu vede target -> stai
-            targetLocked = false;
-            power = 0.0;
+            baseServo = angleToServo(turretAngleDeg);
         }
 
-        applyPower(power);
-    }
+        servoposition = baseServo + manualTrim;
 
-    // ================= POWER -> SERVO =================
-    private void applyPower(double power) {
-        double dt = loopTimer.seconds();
-        loopTimer.reset();
+        servoNeclipat = servoposition;
+        servoposition = Range.clip(servoposition, minServo, maxServo);
+        servoSaturat = Math.abs(servoNeclipat - servoposition) > 1e-4;
 
-        if (dt < 0) dt = 0;
-        if (dt > 0.2) dt = 0.2;
+        setServos(servoposition);
 
-        power = clamp(power, -1, 1);
+        telLine("=== TURELA ODOMETRIE (2 SERVO) ===");
+        telData("Current X", "%.2f", currentx);
+        telData("Current Y", "%.2f", currenty);
+        telData("Heading RAW (deg)", "%.2f", headingRawDeg);
+        telData("Heading COPY (deg)", "%.2f", headingCopyDeg);
+        telData("Heading WRAPPED (deg)", "%.2f", headingWrappedDeg);
+        telData("Target X", "%.2f", targetx);
+        telData("Target Y", "%.2f", targety);
+        telData("Target Heading (deg)", "%.2f", targetHeadingDeg);
+        telData("Error (deg)", "%.2f", errorDeg);
+        telData("Turret Angle (deg)", "%.2f", turretAngleDeg);
 
-        curDeg += power * SERVO_DEG_PER_SEC_AT_FULL * dt;
-        curDeg = clamp(curDeg, MIN_DEG, MAX_DEG);
+        telData("BaseServo", "%.3f", baseServo);
+        telData("ManualTrim", "%.3f", manualTrim);
+        telData("Servo Neclipat", "%.3f", servoNeclipat);
+        telData("Servo Pos", "%.3f", servoposition);
+        telData(">>> SERVO SATURAT?", servoSaturat);
+        telData("In Precision?", Math.abs(errorDeg) < precizie);
 
-        curServoPos = SERVO_MIN_POS +
-                (curDeg - MIN_DEG) / (MAX_DEG - MIN_DEG) *
-                        (SERVO_MAX_POS - SERVO_MIN_POS);
-
-        curServoPos = clamp(curServoPos, SERVO_MIN_POS, SERVO_MAX_POS);
-        servoTurela.setPosition(curServoPos);
-    }
-
-    private static double clamp(double v, double lo, double hi) {
-        return Math.max(lo, Math.min(hi, v));
-    }
-
-    // ================= HELPERS =================
-    public boolean isTargetLocked() {
-        return targetLocked;
-    }
-
-    public void enableSearch() {
-        searchEnabled = true;
-        searchTimer.reset();
-        searchKickUntilMs = 0;
-        loopTimer.reset();
-    }
-
-    public void disableSearch() {
-        searchEnabled = false;
-        searchKickUntilMs = 0;
-    }
-
-    // Toggle AIM (și pornește search automat când e ON)
-    public void updateCrossToggle(boolean crossNow) {
-        if (crossNow && !crossPrev) {
-            aimActive = !aimActive;
-
-            if (aimActive) {
-                enableSearch(); // caută dacă nu vede tag
-                targetLocked = false;
-            } else {
-                disableSearch();
-                targetLocked = false;
-                applyPower(0);
-            }
+        if (targetPower != null) {
+            telData("Dist (in)", "%.2f", targetPower.getDistance());
+            telData("Shooter Power RAW", "%.3f", targetPower.getPowerRaw());
+            telData("Shooter Power FILT", "%.3f", targetPower.getPower());
         }
-        crossPrev = crossNow;
     }
-
-    // Poziții fixe (manual/auto)
-    public void unghiAutoRed()  { servoTurela.setPosition(0.35); }
-    public void unghiAutoBlue() { servoTurela.setPosition(0.675); }
-    public void unghiHome()     { servoTurela.setPosition(0.50); }
-
-    public void unghiMax() {servoTurela.setPosition(1.0);}
-    public void unghiMin() {servoTurela.setPosition(0.0);}
 }

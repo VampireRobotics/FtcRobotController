@@ -22,7 +22,6 @@ import autotune.GainStore;
 @Configurable
 public class ShooterPSV {
 
-    // ===== Hardware =====
     public final DcMotorEx motorShooter;
     public final Servo unghi;
     public final Telemetry telemetry;
