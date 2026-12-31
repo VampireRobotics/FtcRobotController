@@ -147,7 +147,8 @@ public class teleopBioBuzzBlue extends LinearOpMode {
             if (gamepad1.crossWasPressed()) {
                 shooter.registerShotInBurst();
                 useDynamicPower = true;
-                turela.startTracking();
+                //turela.startTracking();
+                turela.returnToZero();
                 shooter.on();
                 shooter.enableAutoAngle(true);
                 shooter.autocircleAngle(false);

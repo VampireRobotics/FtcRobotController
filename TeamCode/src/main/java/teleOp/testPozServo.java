@@ -15,7 +15,7 @@ public class testPozServo extends LinearOpMode {
         Servo servo = hardwareMap.get(Servo.class, SERVO_NAME);
         double pozCurenta = 0;
         servo.setPosition(pozCurenta);
-        servo.setPosition(0);
+        //servo.setPosition(0);
         waitForStart();
 
         while (opModeIsActive()) {

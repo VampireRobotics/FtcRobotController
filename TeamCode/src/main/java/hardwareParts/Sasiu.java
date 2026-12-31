@@ -45,7 +45,7 @@ public class Sasiu {
     private double appliedPFrac = Double.NaN, appliedIFrac = Double.NaN;
     private double appliedF0 = Double.NaN, appliedF1 = Double.NaN, appliedF2 = Double.NaN, appliedF3 = Double.NaN;
 
-    private double speed = 0.85;// 1.75
+    private double speed = 1;// 1.75
     public Telemetry telemetry;
     public HardwareMap hardwaremap;
 

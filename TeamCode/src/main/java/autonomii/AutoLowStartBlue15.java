@@ -13,14 +13,14 @@ import com.pedropathing.utils.Timer;
 import static com.pedropathing.api.Paths.curve;
 import static com.pedropathing.api.Paths.line;
 
-import hardwareParts.CalculateTargetPower;
 import hardwareParts.IntakeBiobuzz;
 import hardwareParts.Sasiu;
-import hardwareParts.ShooterPIDPower;
+import hardwareParts.ShooterPSV;
 import hardwareParts.CalculateTargetRPM;
-import hardwareParts.turelaIncremental;
+import hardwareParts.TurelaDouaServo;
 import localization.PedroLocalization;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
+import util.FieldCoords;
 import util.SharedAutoData;
 
 @Config
@@ -32,12 +32,12 @@ public class AutoLowStartBlue15 extends OpMode {
     public PedroLocalization pedroLocalizationteleop;
 
     public IntakeBiobuzz intake;
-    public ShooterPIDPower shooter;
-    public CalculateTargetPower calcPower;
+    public ShooterPSV shooter;
+    public CalculateTargetRPM calcRPM;
     private PedroLocalization localization;
 
     // ✅ NEW turret class (like high autos)
-    public turelaIncremental turela;
+    public TurelaDouaServo turela;
 
     public Sasiu sasiu;
 
@@ -223,9 +223,9 @@ public class AutoLowStartBlue15 extends OpMode {
     }
 
     // ✅ shooter power ALWAYS from odometry
-    private void applyFixedPower() {
+    private void applyOdometryRPM() {
         if (shooter != null) {
-            shooter.setTargetPower(0.47);
+            shooter.setTargetRPM(calcRPM.getRPM());
         }
     }
 
@@ -624,20 +624,20 @@ public class AutoLowStartBlue15 extends OpMode {
         intake = new IntakeBiobuzz(hardwareMap, telemetry);
 
         // ✅ calcRpm + shooter that uses it (like high)
-        calcPower = new CalculateTargetPower();
-        shooter = new ShooterPIDPower(hardwareMap, telemetry, calcPower);
+        calcRPM = new CalculateTargetRPM();
+        shooter = new ShooterPSV(hardwareMap, telemetry, calcRPM);
 
         sasiu = new Sasiu(hardwareMap, telemetry);
 
-        turela = new turelaIncremental(hardwareMap);
-        turela.setTarget(TARGET_X_BLUE, TARGET_Y_BLUE);
+        turela = new TurelaDouaServo(hardwareMap);
+        // autonomia lucreaza in sistemul vechi (stanga jos), turela in FieldCoords
+        turela.setTarget(FieldCoords.xDinStangaJos(TARGET_X_BLUE), FieldCoords.yDinStangaJos(TARGET_Y_BLUE));
 
         shooter.init();
         shooter.on();                  // keep ON
         shooter.enableAutoAngle(true); // auto angle ON
 
-        turela.init();
-        telemetry.addData("Zero HBE", turela.zeroCuHbe(hardwareMap)); // 0 corectat cu HBE (max ~31 deg)
+        turela.init(); // turela merge pe zero (cu fata spre spatele robotului)
 
 
         buildPaths();
@@ -667,16 +667,16 @@ public class AutoLowStartBlue15 extends OpMode {
         if (localization != null) localization.update();
 
         Pose pTurela = localization != null ? localization.getPose() : null;
-        turela.update(pTurela);
-        // calcPower era actualizat din turelaodometrieNew.loop(); acum direct din pozitie
+        turela.update(pTurela == null ? null
+                : FieldCoords.dinStangaJos(pTurela.x(), pTurela.y(), pTurela.heading()));
         if (pTurela != null) {
-            double h = turelaIncremental.wrap360(Math.toDegrees(pTurela.heading()));
-            calcPower.updateFromTurela(CalculateTargetRPM.shooterX(pTurela.x(), pTurela.y(), h),
+            double h = Math.toDegrees(pTurela.heading());
+            calcRPM.updateFromTurela(CalculateTargetRPM.shooterX(pTurela.x(), pTurela.y(), h),
                     CalculateTargetRPM.shooterY(pTurela.x(), pTurela.y(), h), h);
-            calcPower.updateTarget(TARGET_X_BLUE, TARGET_Y_BLUE);
+            calcRPM.updateTarget(TARGET_X_BLUE, TARGET_Y_BLUE);
         }
 
-        applyFixedPower();
+        applyOdometryRPM();
 
         statePathUpdate();
 
@@ -694,8 +694,8 @@ public class AutoLowStartBlue15 extends OpMode {
         telemetry.addData("y", "%.2f", p.y());
         telemetry.addData("heading(deg)", "%.2f", Math.toDegrees(p.heading()));
 
-        telemetry.addData("calcDist", "%.2f", calcPower.getDistance());
-        telemetry.addData("calcRpm(filt)", "%.3f", calcPower.getPower());
+        telemetry.addData("calcDist", "%.2f", calcRPM.getDistance());
+        telemetry.addData("calcRpm(filt)", "%.0f", calcRPM.getRPM());
 
         telemetry.addData("path time", "%.2f", pathTimer.seconds());
         telemetry.update();

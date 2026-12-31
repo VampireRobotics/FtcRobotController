@@ -5,13 +5,13 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.Servo;
 
 /**
- * Pune ambele servouri ale turelei pe 0.5 (zero) si le tine acolo.
+ * Pune ambele servouri ale turelei pe 0.0 (zero, cu fata spre spatele robotului) si le tine acolo.
  * ATENTIE: turela se misca de la INIT.
  */
 @TeleOp(name = "ZeroTurelaServo")
 public class ZeroTurelaServo extends LinearOpMode {
 
-    private static final double POZ_ZERO = 0.5;
+    private static final double POZ_ZERO = 0.0;
 
     @Override
     public void runOpMode() {

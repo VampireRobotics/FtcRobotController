@@ -16,7 +16,7 @@ import hardwareParts.IntakeBiobuzz;
 import hardwareParts.Sasiu;
 import hardwareParts.ShooterPSV;
 import hardwareParts.limelightBB;
-import hardwareParts.turelaIncremental;
+import hardwareParts.TurelaDouaServo;
 import localization.PedroLocalization;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 import util.FieldCoords;
@@ -42,7 +42,7 @@ public class AutoBioBuzzBlue extends OpMode {
     public CalculateTargetRPM calcRPM;
     private PedroLocalization localization;
 
-    public turelaIncremental turela;
+    public TurelaDouaServo turela;
 
     public Sasiu sasiu;
 
@@ -304,7 +304,7 @@ public class AutoBioBuzzBlue extends OpMode {
         sasiu = new Sasiu(hardwareMap, telemetry);
 
         // turela + pose provider
-        turela = new turelaIncremental(hardwareMap);
+        turela = new TurelaDouaServo(hardwareMap);
 
 
         // Limelight pe pipeline-ul de bile inca de la init: nu pierdem timp cu schimbarea in meci
@@ -325,8 +325,7 @@ public class AutoBioBuzzBlue extends OpMode {
         shooter.enableAutoAngle(true); // auto angle ON
         // shooter-ul porneste abia la START (nu se misca nimic in INIT)
 
-        turela.init();
-        telemetry.addData("Zero HBE", turela.zeroCuHbe(hardwareMap)); // 0 corectat cu HBE (max ~31 deg)
+        turela.init(); // turela merge pe zero (cu fata spre spatele robotului)
 
         buildPaths();
 

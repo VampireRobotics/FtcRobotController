@@ -35,40 +35,67 @@ public class ShooterPSV {
     public static double MOTOR_MAX_RPM = 6000;
     public static double MOTOR_GEAR_RATIO = 1.0;
 
-    public static double kS = 0;  // offset static (putere minima la pornire)
-    public static double kV = 1.21555;   // feedforward: kS + kV*(RPM/MAX_RPM) = putere motor 1.22009
-    public static double kP = 3.647;   // proportional: corecteaza eroarea reziduala 3.66028
-    public static double kI = 0;   // integral (0 = oprit); setat de AutoTuneShooter doar daca e nevoie
+    /**
+     * false = PID-ul e cel scris mai jos, in clasa; fisierul salvat de AutoTune Shooter e ignorat.
+     * Dupa un PASS bun, copiaza aici kS, kV, kP, kI si velAlpha (= VEL_ALPHA) afisate de tuner.
+     */
+    public static boolean USE_SAVED_GAINS = false;
+
+    public static double kS = 0.183529;  // offset static (putere minima la pornire)
+    public static double kV = 1.32138;   // feedforward: kS + kV*(RPM/MAX_RPM) = putere motor 1.22009
+    public static double kP = 10.8776;   // proportional: corecteaza eroarea reziduala 3.66028
+    public static double kI = 0.0;   // integral (0 = oprit); setat de AutoTuneShooter doar daca e nevoie
     public static double I_MAX = 0.15; // limita contributiei integrale (putere)
 
     public static boolean VOLTAGE_COMP = true;
 
+    public static boolean MASTER_RAW_POWER = true; // obligatoriu true cu PID-ul de mai sus: tunerul il masoara cu putere directa
+
+    public static boolean SPIKE_FILTER = true;
+    public static double SPIKE_ACCEL = 12000;
+    public static double SPIKE_ACCEL_MIN = 1500;
+    public static double SPIKE_MARGIN_RPM = 100;
+    public static double SPIKE_HOLD_S = 0.25;
+
+    public int spikesRejected = 0;
+    private double cleanRPM = 0;
+    private long cleanNs = 0;
+
     public static double MIN_CMD = 0.05;
 
-    public static double VEL_ALPHA = 0.306601; // filtru EMA pe RPM (setat de AutoTuneShooter) 0.297762
+    public static double VEL_ALPHA = 0.319162; // filtru EMA pe RPM (setat de AutoTuneShooter) 0.297762
     public static final double COAST_POWER = 0.8;
-    public static double maxRPM = 4994; // MAX RPM TARGET
+    public static double maxRPM = 4500; // MAX RPM TARGET; AutoTune Shooter testeaza exact pana la valoarea asta
     public static double ANGLE_ADJUST = 0.05;        // nefolosit acum (compensarea in banda MID a fost scoasa)
     public static double angleAdjustCircle = 0.030;
 
     public static boolean USE_ANGLE_TABLE = true;
 
-    public static double[] angDist = {24, 46, 48, 60, 72, 84};
-    public static double[] angVal  = {0.15, 0.2, 0.25, 0.3, 0.35, 0.4};
+    /**
+     * Undershooter (frontspin): servo 0.0 = jos de tot, 0.5 = sus de tot.
+     * 24-36 in -> sus (0.45), 36-72 in -> coboara treptat, de la 72 in in sus -> jos (0.10).
+     * Intre puncte se interpoleaza liniar, deci unghiul se misca odata cu pozitia robotului.
+     */
+    public static double[] angDist = {24, 36, 48, 60, 72};
+    public static double[] angVal  = {0.208, 0.008, 0.0, 0.0, 0.0};
 
     public static double DIST_FILTER = 0.2;
 
-    public static boolean RPM_ANGLE_COMPENSATION = false;
+    /**
+     * Compensatie la aruncare: cand mingea incetineste roata, hood-ul urca cu DROP_AMOUNT pana isi revine turatia.
+     * false = oprita.
+     */
+    public static boolean RPM_ANGLE_COMPENSATION = true;
 
     public static boolean BURST_ANGLE_DROP = true;
 
     public static double ANGLE_NEAR_MAX_DIST = 36.0; // sub asta -> ANGLE_NEAR
     public static double ANGLE_FAR_MIN_DIST  = 72.0; // de la asta in sus -> ANGLE_FAR
     public static double ANGLE_HYST_IN       = 4.0;  // histerezis la praguri (inch)
-    public static double ANGLE_NEAR     = 0.15;
+    public static double ANGLE_NEAR     = 0.45;
     public static double ANGLE_MID      = 0.3;
     public static double ANGLE_MID_MAX  = 0.35;      // nefolosit acum
-    public static double ANGLE_FAR      = 0.4;
+    public static double ANGLE_FAR      = 0.10;
 
     private final double thresholdRPM = 100; // RPM THRESHOLD
 
@@ -85,13 +112,16 @@ public class ShooterPSV {
     public double TARGET = 0; // target RPM
 
     public static double SERVO_STEP = 0.05;
-    public static final double SERVO_MIN = 0.35;
+    /** Limitele mecanice ale unghiului: 0.0 = jos de tot, 0.5 = sus de tot. */
+    public static final double SERVO_MIN = 0.0;
+    /** Pozitia la INIT, pana cand porneste unghiul automat. */
+    public static final double SERVO_START = 0.0;
     public static final double SERVO_MIN_HIGH = 0.2;
-    public static final double SERVO_MAX = 0.9;
+    public static final double SERVO_MAX = 0.5;
 
     private boolean autoEnabled = false;
     private boolean autoCircleAngle = false;
-    private double servoPos = SERVO_MIN;
+    private double servoPos = SERVO_START;
     private double baseAngle = 0.0;      // unghiul "adevarat", fara drop
 
     private double distFilt = Double.NaN;
@@ -127,30 +157,35 @@ public class ShooterPSV {
     public static double DROP_MAX_AT_130 = 0;
     public static double DIST_MAX_FOR_DROP = 140.0;
 
-    private boolean prevInBand = false;
     private double integral = 0.0;
     private long lastUpdateNs = 0;
-    private long dropUntilMs = 0;
-    private long lastDropMs = 0;
+    private double speedRef = Double.NaN;  // turatia dinaintea aruncarii (medie lenta, inghetata in timpul compensarii)
+    private boolean compActive = false;
+    private long compStartNs = 0;
+    /** Cate caderi de turatie (aruncari) au fost compensate; pentru telemetrie. */
+    public int compCount = 0;
 
-    public static long DROP_TIME_MS = 85;
-    public static long DROP_COOLDOWN_MS = 1;
+    /** Cat urca servo-ul la aruncare (0.03 = de la 0.33 la 0.36). Negativ = coboara. */
     public static double DROP_AMOUNT = 0.03;
-    public static double DROP_THRESHOLD = 100.0; // RPM threshold
+    /** Caderea de turatie (rpm) care inseamna aruncare. Sub ~150 porneste si din zgomotul encoderului. */
+    public static double DROP_THRESHOLD = 150.0;
+    /** Compensarea tine minim atat si maxim DROP_MAX_MS, chiar daca turatia nu isi revine. */
+    public static long DROP_TIME_MS = 85;
+    public static long DROP_MAX_MS = 500;
+    public static double DROP_REF_TAU_S = 0.3;
     public static double DROP_MIN_TARGET_RPM = 200;
-
-    public static int DROP_SIGN = +1;
 
     public ShooterPSV(HardwareMap hw, Telemetry tel, CalculateTargetRPM calc) {
         telemetry = tel;
         rpmCalc = calc;
 
-        motorShooterMaster = hw.get(DcMotorEx.class, "motorShooter");
-        motorShooter = hw.get(DcMotorEx.class, "motorShooter2");
+        motorShooterMaster = hw.get(DcMotorEx.class, "motorShooterMaster");
+        motorShooter = hw.get(DcMotorEx.class, "motorShooter");
         unghi = hw.get(Servo.class, "unghi");
 
-        motorShooterMaster.setDirection(DcMotorSimple.Direction.FORWARD);
-        motorShooter.setDirection(DcMotorSimple.Direction.REVERSE);
+        motorShooterMaster.setDirection(DcMotorSimple.Direction.REVERSE);
+        motorShooter.setDirection(DcMotorSimple.Direction.FORWARD);
+        unghi.setDirection(Servo.Direction.REVERSE);
 
         motorShooterMaster.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
         motorShooterMaster.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
@@ -163,7 +198,13 @@ public class ShooterPSV {
 
         setUnghi(servoPos);
 
-        GainStore.applyShooter(); // castigurile salvate de AutoTuneShooter (daca exista)
+        GainStore.applyShooter(); // nu face nimic cat timp USE_SAVED_GAINS = false
+        if (MASTER_RAW_POWER) useRawPower();
+    }
+
+    /** Putere directa pe master; encoderul se citeste in continuare. */
+    public void useRawPower() {
+        motorShooterMaster.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
     }
 
     public boolean ready() { return ready(thresholdRPM); }
@@ -173,8 +214,7 @@ public class ShooterPSV {
     }
 
     public void read() {
-        double ticksPerSec = getTicksPerSec(); // media celor doua encodere, ticks/sec
-        rawVelocityRPM = ticksPerSec / MOTOR_TICKS_PER_REV * 60.0 / MOTOR_GEAR_RATIO;
+        rawVelocityRPM = getCleanRPM();
         wheelVelocityRPM += VEL_ALPHA * (rawVelocityRPM - wheelVelocityRPM);
     }
 
@@ -194,7 +234,8 @@ public class ShooterPSV {
     public void endShootingBurst() {
         if (!burstActive) return;
 
-        setUnghi(burstHomeAngle);
+        // cu unghiul automat pornit, tabelul decide; altfel servo-ul ar sari o clipa la unghiul vechi
+        if (!autoEnabled) setUnghi(burstHomeAngle);
 
         shotCount = 0;
         droppedThisBurst = false;
@@ -207,7 +248,7 @@ public class ShooterPSV {
         shotCount++;
 
         if (BURST_ANGLE_DROP && !droppedThisBurst && shotCount >= 2) {
-            setUnghi(burstHomeAngle + SERVO_STEP);
+            if (!autoEnabled) setUnghi(burstHomeAngle - SERVO_STEP);
             droppedThisBurst = true;
         }
     }
@@ -290,8 +331,7 @@ public class ShooterPSV {
         updateAutoAngle();
 
         if (!on) {
-            prevInBand = false;
-            dropUntilMs = 0;
+            resetCompensation();
             targetAngle = baseAngle;
 
             motorShooterMaster.setPower(0);
@@ -326,24 +366,7 @@ public class ShooterPSV {
         if (VOLTAGE_COMP && batteryVoltage > 1.0) cmd *= 12.0 / batteryVoltage;
         this.POWER = Range.clip(cmd, 0, 1.0);
 
-        if (targetRPM < DROP_MIN_TARGET_RPM) {
-            prevInBand = false;
-        } else {
-            long now = System.currentTimeMillis();
-
-            double errSmooth = TARGET - wheelVelocityRPM;
-            double errFast = TARGET - rawVelocityRPM;
-
-            boolean wasInBand = Math.abs(errSmooth) < DROP_THRESHOLD;
-            boolean fastOut = Math.abs(errFast) > DROP_THRESHOLD;
-
-            if (wasInBand && fastOut && (now - lastDropMs) > DROP_COOLDOWN_MS) {
-                dropUntilMs = now + DROP_TIME_MS;
-                lastDropMs = now;
-            }
-
-            prevInBand = wasInBand;
-        }
+        updateCompensation(nowNs, dt);
 
         if (autoCircleAngle) {
             double errAngle = TARGET - wheelVelocityRPM;
@@ -352,18 +375,53 @@ public class ShooterPSV {
                 baseAngle = startanglecicle;
             } else {
                 baseAngle = clamp(
-                        baseAngle + errAngle * angleAdjustCircle / 100.0,
+                        baseAngle - errAngle * angleAdjustCircle / 100.0,
                         SERVO_MIN,
                         SERVO_MAX
                 );
             }
         }
 
-        if (RPM_ANGLE_COMPENSATION && System.currentTimeMillis() < dropUntilMs) {
-            double signed = (DROP_SIGN >= 0) ? DROP_AMOUNT : -DROP_AMOUNT;
-            targetAngle = clamp(baseAngle + signed, SERVO_MIN, SERVO_MAX);
-        } else {
-            targetAngle = baseAngle;
+        targetAngle = compActive ? clamp(baseAngle + DROP_AMOUNT, SERVO_MIN, SERVO_MAX) : baseAngle;
+    }
+
+    private void resetCompensation() {
+        speedRef = Double.NaN;
+        compActive = false;
+    }
+
+    /**
+     * Detecteaza aruncarea: roata cade cu DROP_THRESHOLD sub turatia ei de dinainte SI sub tinta. Se compara cu
+     * turatia reala, deci merge si cand roata nu ajunge la tinta; o tinta scazuta din mers nu e luata drept aruncare.
+     */
+    private void updateCompensation(long nowNs, double dt) {
+        if (!RPM_ANGLE_COMPENSATION || targetRPM < DROP_MIN_TARGET_RPM) {
+            resetCompensation();
+            return;
+        }
+        if (Double.isNaN(speedRef)) speedRef = rawVelocityRPM;
+
+        double drop = speedRef - rawVelocityRPM;
+        double below = TARGET - rawVelocityRPM;
+
+        if (!compActive) {
+            if (drop > DROP_THRESHOLD && below > DROP_THRESHOLD) {
+                compActive = true;
+                compStartNs = nowNs;
+                compCount++;
+            } else {
+                speedRef -= dt / (DROP_REF_TAU_S + dt) * drop;
+            }
+            return;
+        }
+
+        double ms = (nowNs - compStartNs) / 1e6;
+        boolean recovered = drop < DROP_THRESHOLD / 2 || below < DROP_THRESHOLD / 2;
+        if (ms > DROP_MAX_MS) {
+            speedRef = rawVelocityRPM;
+            compActive = false;
+        } else if (ms >= DROP_TIME_MS && recovered) {
+            compActive = false;
         }
     }
 
@@ -395,12 +453,10 @@ public class ShooterPSV {
         motorShooterMaster.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         motorShooter.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
 
-        prevInBand = ready(DROP_THRESHOLD);
+        resetCompensation();
         integral = 0.0;
         lastUpdateNs = 0;
 
-        dropUntilMs = 0;
-        lastDropMs = 0;
     }
 
     public void off() {
@@ -411,13 +467,12 @@ public class ShooterPSV {
         motorShooterMaster.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
         motorShooter.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
 
+        resetCompensation();
         targetRPM = 0.0;
         POWER = 0.0;
         integral = 0.0;
         lastUpdateNs = 0;
 
-        prevInBand = false;
-        dropUntilMs = 0;
     }
 
     public void setEnabled(boolean enabled) {
@@ -445,6 +500,23 @@ public class ShooterPSV {
         return ((getTicksPerSec() / MOTOR_TICKS_PER_REV) * 60) / MOTOR_GEAR_RATIO;
     }
 
+    /** Turatia masterului fara salturile imposibile fizic (vezi SPIKE_FILTER). */
+    public double getCleanRPM() {
+        double raw = getRPM();
+        long nowNs = System.nanoTime();
+        double dt = (cleanNs == 0) ? Double.POSITIVE_INFINITY : (nowNs - cleanNs) / 1e9;
+        if (SPIKE_FILTER && dt <= SPIKE_HOLD_S) {
+            double accel = Math.max(SPIKE_ACCEL_MIN, SPIKE_ACCEL * (1 - Math.max(cleanRPM, 0) / maxRPM));
+            if (raw > cleanRPM + SPIKE_MARGIN_RPM + accel * dt) {
+                spikesRejected++;
+                return cleanRPM;
+            }
+        }
+        cleanRPM = raw;
+        cleanNs = nowNs;
+        return cleanRPM;
+    }
+
     public void setTargetAngle(double angle01) {
         targetAngle = clamp(angle01, SERVO_MIN, SERVO_MAX);
         baseAngle = targetAngle;
@@ -459,8 +531,8 @@ public class ShooterPSV {
 
     public double getUnghi() { return servoPos; }
 
-    public void unghi_sus() { setUnghi(getUnghi() - SERVO_STEP); }
-    public void unghi_jos() { setUnghi(getUnghi() + SERVO_STEP); }
+    public void unghi_sus() { setUnghi(getUnghi() + SERVO_STEP); }
+    public void unghi_jos() { setUnghi(getUnghi() - SERVO_STEP); }
     public void poz0() { setUnghi(SERVO_MIN); }
 
     public void init() {
@@ -476,10 +548,9 @@ public class ShooterPSV {
 
         distFilt = Double.NaN;
         zone = -1;
+        resetCompensation();
+        compCount = 0;
 
-        prevInBand = false;
-        dropUntilMs = 0;
-        lastDropMs = 0;
     }
 
     public void printTelemetry() {
@@ -490,6 +561,7 @@ public class ShooterPSV {
         telemetry.addData("[ShooterPSV] Ticks/s Master", "%.0f", motorShooterMaster.getVelocity());
         telemetry.addData("[ShooterPSV] Power", "%.3f", POWER);
         telemetry.addData("[ShooterPSV] Angle", "%.3f", targetAngle);
+        telemetry.addData("[ShooterPSV] Compensare unghi", "%s (%d aruncari)", compActive ? "ACTIVA" : "-", compCount);
         telemetry.addData("[ShooterPSV] Distance / filtrata", "%.1f / %.1f", distance, dbg_distFilt);
         telemetry.addData("[ShooterPSV] Battery", "%.2f", batteryVoltage);
     }

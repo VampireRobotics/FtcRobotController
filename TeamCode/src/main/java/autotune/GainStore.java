@@ -164,6 +164,7 @@ public final class GainStore {
     // ------------------------------------------------------------------ apply to subsystems
 
     public static void applyShooter() {
+        if (!ShooterPSV.USE_SAVED_GAINS) return; // gains come from the code; see ShooterPSV.USE_SAVED_GAINS
         Map<String, Double> g = pending(SHOOTER);
         if (g == null) return;
         ShooterPSV.kS = get(g, "kS", ShooterPSV.kS);
@@ -171,6 +172,8 @@ public final class GainStore {
         ShooterPSV.kP = get(g, "kP", ShooterPSV.kP);
         ShooterPSV.kI = get(g, "kI", ShooterPSV.kI);
         ShooterPSV.VEL_ALPHA = get(g, "velAlpha", ShooterPSV.VEL_ALPHA);
+        // gains saved before this key existed were measured with the hub velocity PID on the master
+        ShooterPSV.MASTER_RAW_POWER = get(g, "rawPower", 0) > 0.5;
     }
 
     public static void applyTurret() {

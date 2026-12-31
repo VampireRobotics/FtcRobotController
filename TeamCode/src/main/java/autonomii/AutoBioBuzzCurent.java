@@ -18,7 +18,7 @@ import hardwareParts.IntakeBiobuzz;
 import hardwareParts.IntakeCurrentDetector;
 import hardwareParts.ShooterPSV;
 import hardwareParts.limelightBB;
-import hardwareParts.turelaIncremental;
+import hardwareParts.TurelaDouaServo;
 import localization.PedroLocalization;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 import util.FieldCoords;
@@ -106,7 +106,7 @@ public class AutoBioBuzzCurent extends OpMode {
     private ShooterPSV shooter;
     private CalculateTargetRPM calcRPM;
     private PedroLocalization localization;
-    private turelaIncremental turela;
+    private TurelaDouaServo turela;
     private Follower follower;
     private Timer pathTimer, opModeTimer;
 
@@ -434,7 +434,7 @@ public class AutoBioBuzzCurent extends OpMode {
         CalculateTargetRPM.ALIANTA_ALBASTRA = true;
         shooter = new ShooterPSV(hardwareMap, telemetry, calcRPM);
 
-        turela = new turelaIncremental(hardwareMap);
+        turela = new TurelaDouaServo(hardwareMap);
 
         strangePolen = STRANGE_POLEN;
         if (strangePolen) {
@@ -451,8 +451,7 @@ public class AutoBioBuzzCurent extends OpMode {
 
         shooter.init();
         shooter.enableAutoAngle(true);
-        turela.init();
-        telemetry.addData("Zero HBE", turela.zeroCuHbe(hardwareMap)); // 0 corectat cu HBE (max ~31 deg)
+        turela.init(); // turela merge pe zero (cu fata spre spatele robotului)
         buildPaths();
 
         stateEntered = false;

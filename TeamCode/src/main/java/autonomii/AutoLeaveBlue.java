@@ -16,7 +16,7 @@ import hardwareParts.CalculateTargetRPM;
 import hardwareParts.IntakeBiobuzz;
 import hardwareParts.Sasiu;
 import hardwareParts.ShooterPSV;
-import hardwareParts.turelaIncremental;
+import hardwareParts.TurelaDouaServo;
 import localization.PedroLocalization;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
@@ -36,7 +36,7 @@ public class AutoLeaveBlue extends OpMode {
     private PedroLocalization localization;
 
     // ✅ NEW turret class (like high autos)
-    public turelaIncremental turela;
+    public TurelaDouaServo turela;
 
     public Sasiu sasiu;
 
@@ -170,7 +170,8 @@ public class AutoLeaveBlue extends OpMode {
         sasiu = new Sasiu(hardwareMap, telemetry);
 
         // ✅ NEW turret + calcRpm link + pose provider
-        turela = new turelaIncremental(hardwareMap);
+        turela = new TurelaDouaServo(hardwareMap);
+        turela.init(); // turela merge pe zero (cu fata spre spatele robotului)
 
 
         shooter.init();

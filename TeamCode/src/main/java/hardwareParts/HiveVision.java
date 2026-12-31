@@ -46,7 +46,7 @@ public class HiveVision {
     public static int RED_FIRST_ID = 30;   // 30-33 RED SCORING, 34-37 RED AUDIENCE
     public static int BLUE_FIRST_ID = 38;  // 38-41 BLUE AUDIENCE, 42-45 BLUE SCORING
     /** Offset-ul centrului fiecarui tag fata de centrul cluster-ului (inch), in ordinea ID-urilor. */
-    private static final double[] OFFSET_IN = {-6.5, -2.75, 2.75, 6.5};
+    static final double[] OFFSET_IN = {-6.5, -2.75, 2.75, 6.5};
 
     // ================= MONTAREA CAMEREI (DE MASURAT PE ROBOT) =================
     /**

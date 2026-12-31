@@ -11,45 +11,28 @@ import org.firstinspires.ftc.robotcore.external.Telemetry;
 
 import util.FieldCoords;
 
-/**
- * Turela 360 pe doua servouri (servoTurela1 + servoTurela2, aceeasi pozitie la ambele).
- *
- * Unghiul turelei: grade fata de fata robotului, pozitiv = trigonometric (spre stanga robotului), 0 = drept in fata.
- * Servourile nu trimit pozitia inapoi: unghiul "comandat" e ce le cerem, nu o masuratoare.
- * ATENTIE: init() duce turela pe zero cu viteza maxima a servourilor (nu stim de unde pleaca).
- */
 @Config
 @Configurable
 public class TurelaDouaServo {
 
     public enum Stare { HOLD, TRACKING }
-    /** ODOMETRIE / VIZIUNE / AUTO (viziune cand vede cosul, altfel odometrie). */
     public enum SursaTinta { AUTO, ODOMETRIE, VIZIUNE }
 
     // ================= SERVO =================
-    /** Pozitia servo la care turela e drept in fata. */
-    public static double POZ_ZERO = 0.5;
-    /** Cate grade face TURELA cand servoul merge de la 0 la 1. De masurat cu TestTurelaDouaServo! */
     public static double GRADE_CURSA = 360.0;
-    /** +1 / -1: daca un unghi pozitiv duce turela spre DREAPTA robotului, pune -1. De verificat pe robot! */
-    public static double SERVO_DIR = 1.0;
+    public static double SERVO_DIR = -1.0;
 
     // ================= MISCARE =================
-    /** MAX_DEG = stanga, MIN_DEG = dreapta. */
     public static double MIN_DEG = -180.0;
     public static double MAX_DEG = 180.0;
-    /** Viteza maxima a comenzii (grade / s). */
     public static double VITEZA = 360.0;
-    /** Cand tinta trece de capatul cursei, turela sta la capat inca atatea grade inainte sa faca turul pe partea cealalta. */
     public static double CAPAT_HYST_DEG = 10.0;
-    /** Schimbarile de tinta mai mici de atat sunt ignorate in TRACKING (zgomot de odometrie / viziune). */
     public static double TINTA_DEADBAND_DEG = 0.5;
 
     // ================= TINTA =================
     public static double TRIM_STEP_DEG = 2.0;
     public static double TRIM_MAX_DEG = 15.0;
     public static SursaTinta SURSA = SursaTinta.AUTO;
-    /** In AUTO, viziunea preia tinta doar dupa ce e valida continuu atatea ms. */
     public static double VIZIUNE_CONFIRM_MS = 100.0;
 
     private final Servo servo1, servo2;
@@ -65,17 +48,14 @@ public class TurelaDouaServo {
     private long vizValidSinceNs = 0;
     private long lastUpdateNs = 0;
 
-    /** Nu misca turela; miscarea incepe la init(). */
     public TurelaDouaServo(HardwareMap hw) {
         servo1 = hw.get(Servo.class, "servoTurela1");
         servo2 = hw.get(Servo.class, "servoTurela2");
     }
-
-    /** Duce turela pe zero si o tine acolo. */
     public void init() {
         stare = Stare.HOLD;
-        tintaDeg = 0;
-        comandaDeg = 0;
+        tintaDeg = unghiZero();
+        comandaDeg = tintaDeg;
         trimDeg = 0;
         lastUpdateNs = 0;
         scrie();
@@ -85,10 +65,9 @@ public class TurelaDouaServo {
 
     public void startTracking() { stare = Stare.TRACKING; }
 
-    /** Turela ramane la unghiul comandat acum. */
     public void stopTracking() { holdAt(comandaDeg); }
 
-    public void returnToZero() { holdAt(0.0); }
+    public void returnToZero() { holdAt(unghiZero()); }
 
     public void holdAt(double deg) {
         stare = Stare.HOLD;
@@ -99,13 +78,11 @@ public class TurelaDouaServo {
     public void trimRight() { trim(-TRIM_STEP_DEG); }
     public void resetTrim() { trimDeg = 0; }
 
-    /** TRACKING: corectie peste unghiul spre cos (tinuta minte). HOLD: muta direct turela. */
     private void trim(double pas) {
         if (stare == Stare.HOLD) holdAt(tintaDeg + pas);
         else trimDeg = Range.clip(trimDeg + pas, -TRIM_MAX_DEG, TRIM_MAX_DEG);
     }
 
-    /** Pozitia cosului pe teren (FieldCoords, inch). */
     public void setTarget(double x, double y) {
         goalX = x;
         goalY = y;
@@ -122,8 +99,6 @@ public class TurelaDouaServo {
     public double getComandaDeg() { return comandaDeg; }
 
     // ================= LOOP =================
-
-    /** Cheama o data pe loop. robotPose: FieldCoords, heading in radiani; null daca localizarea lipseste. */
     public void update(Pose robotPose) {
         long now = System.nanoTime();
         double dt = lastUpdateNs == 0 ? 0.0 : Math.min((now - lastUpdateNs) / 1e9, 0.1);
@@ -133,7 +108,6 @@ public class TurelaDouaServo {
         aimVizDeg = aimViziune();
         double aim = alegeAim(now);
 
-        // fara nicio sursa, tinta ramane ultima
         if (stare == Stare.TRACKING && !Double.isNaN(aim)) {
             double noua = alegeUnghi(aim + trimDeg);
             if (Math.abs(noua - tintaDeg) > TINTA_DEADBAND_DEG) tintaDeg = noua;
@@ -152,15 +126,12 @@ public class TurelaDouaServo {
         servo2.setPosition(poz);
     }
 
-    /** Grade turela -> pozitie servo (0..1). */
+    private static double unghiZero() { return SERVO_DIR < 0 ? MAX_DEG : MIN_DEG; }
+
     private static double pozitie(double grade) {
-        return Range.clip(POZ_ZERO + SERVO_DIR * grade / GRADE_CURSA, 0.0, 1.0);
+        return Range.clip(SERVO_DIR * (grade - unghiZero()) / GRADE_CURSA, 0.0, 1.0);
     }
 
-    /**
-     * Acelasi unghi pe teren se poate atinge ca a sau a +/- 360. Se ia cel mai apropiat de tinta de acum, daca iese
-     * din cursa cu cel mult CAPAT_HYST_DEG (turela sta la capat); altfel cel care iese cel mai putin din cursa.
-     */
     private double alegeUnghi(double aim) {
         double a = TurelaBioBuzz.wrap180(aim);
         double b = a > 0 ? a - 360.0 : a + 360.0;
@@ -197,7 +168,6 @@ public class TurelaDouaServo {
         }
     }
 
-    /** Unghiul spre cos fata de fata robotului, din pozitia pe teren. */
     private double aimOdometrie(Pose p) {
         if (p == null || Double.isNaN(goalX) || Double.isNaN(goalY)) return Double.NaN;
         double headingDeg = Math.toDegrees(p.heading());
@@ -208,7 +178,6 @@ public class TurelaDouaServo {
         return TurelaBioBuzz.wrap180(Math.toDegrees(Math.atan2(dy, dx)) - headingDeg);
     }
 
-    /** Unghiul spre cos din Limelight. Cu camera pe turela se aduna unghiul comandat (fara compensare de latenta). */
     private double aimViziune() {
         if (vision == null || !vision.isValid()) return Double.NaN;
         double b = vision.getBearingDeg();

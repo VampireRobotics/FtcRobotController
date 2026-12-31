@@ -53,6 +53,8 @@ public class limelightBB implements PolenSource {
     /** Ultimul rezultat valid de pe pipeline-ul de AprilTag (pentru HiveVision), null in rest. */
     private LLResult rezultatTag = null;
     private double tagTx = 0, tagTy = 0, tagTa = 0;
+    /** Ultimul cadru de pe pipeline-ul cerut, chiar daca nu vede nicio tinta. */
+    private LLResult cadru = null;
 
     // ---- scor de alegere + lock (optional, vezi setScorAlegere) ----
     public static double SCOR_TX_DEG = 30;       // cat penalizeaza abaterea laterala (mai mic = prefera mai mult centrul)
@@ -144,6 +146,7 @@ public class limelightBB implements PolenSource {
     public void update() {
         tagVizibil = false;
         rezultatTag = null;
+        cadru = null;
         bilaVizibila = false;
         detectii.clear();
 
@@ -166,6 +169,7 @@ public class limelightBB implements PolenSource {
             asyncSwitch(pipelineCurent);
         }
         if (res != null && diagPipelineReal != pipelineCurent) return;   // rezultat de pe alt pipeline: il ignoram
+        cadru = res;
 
         if (res == null || !res.isValid()) return;
 
@@ -290,6 +294,12 @@ public class limelightBB implements PolenSource {
 
     /** Cate apeluri update() la rand fara Limelight conectat / fara rezultat. 0 = e ok. */
     public int getCicluriFaraLL() { return ciclurisFaraLL; }
+
+    /** Cadrul curent de pe pipeline-ul cerut, inclusiv cadrele fara nicio tinta (isValid() = false); null daca lipseste. */
+    public LLResult getCadru() { return cadru; }
+
+    /** true daca ultimul rezultat vine de pe pipeline-ul cerut (schimbarea de pipeline chiar s-a facut). */
+    public boolean ePePipelineDorit() { return !diagNull && diagPipelineReal == pipelineCurent; }
 
     public void stop() {
         limelight.stop();

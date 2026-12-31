@@ -18,10 +18,8 @@ import hardwareParts.PolenDetector;
 import hardwareParts.PolenSource;
 import hardwareParts.Sasiu;
 import hardwareParts.ShooterPSVRed;
-import hardwareParts.TurelaBioBuzz;
-import hardwareParts.hbeBiobuzz;
+import hardwareParts.TurelaDouaServo;
 import hardwareParts.limelightBB;
-import hardwareParts.turelaIncremental;
 import localization.PedroLocalization;
 import senzori.Rgb_indicator;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
@@ -36,9 +34,7 @@ public class teleopBioBuzzRed extends LinearOpMode {
     public IntakeBiobuzz intake;
     public ShooterPSVRed shooter;
     public Rgb_indicator rgb;
-    public turelaIncremental turela;
-    private hbeBiobuzz hbe;
-    private String zeroHbeRezultat = "-";
+    public TurelaDouaServo turela;
     public CalculateTargetRPM calcRPM;
 
     private limelightBB llTag;
@@ -48,11 +44,6 @@ public class teleopBioBuzzRed extends LinearOpMode {
     private PedroLocalization localization;
 
     private boolean useDynamicPower = false;
-
-    public static double TEST_TURELA_KI    = 0.2;
-    public static double TEST_TURELA_I_MAX = 0.2;
-    private boolean turelaKiTest = false;
-    private double turelaKiOriginal, turelaIMaxOriginal;
 
     public static double INTAKE_COLLECT_RPM  = 4000;
     public static double TRANSFER_COLLECT_RPM = 3025;
@@ -90,15 +81,7 @@ public class teleopBioBuzzRed extends LinearOpMode {
         CalculateTargetRPM.RPM_OFFSET = 0.0;
         calcRPM = new CalculateTargetRPM();
         shooter = new ShooterPSVRed(hardwareMap, telemetry, calcRPM);
-        turela  = new turelaIncremental(hardwareMap);
-        try {
-            hbe = new hbeBiobuzz(hardwareMap);
-            hbeBiobuzz.loadSavedZero(); // offset-ul din "Calibrare Zero HBE", daca e salvat pe hub
-        } catch (Exception e) {
-            hbe = null;
-            telemetry.addLine("!! HBE absolut lipsa (zero = pozitia de la init): " + e);
-        }
-
+        turela  = new TurelaDouaServo(hardwareMap);
         hiveVision = new HiveVision(false);
         try {
             llTag = new limelightBB(hardwareMap, telemetry);
@@ -123,10 +106,7 @@ public class teleopBioBuzzRed extends LinearOpMode {
         if (localization != null) localization.setTelemetry(telemetry);
 
         shooter.init();
-        turela.init();   // pozitia de acum = 0 aproximativ (turela pusa in fata)
-        zeroCuHbe();     // HBE corecteaza 0-ul (max ~31 grade), turelaIncremental o duce la 0-ul adevarat
-        turelaKiOriginal = turelaIncremental.kI;
-        turelaIMaxOriginal = turelaIncremental.I_MAX;
+        turela.init(); // turela merge pe zero (cu fata spre spatele robotului)
 
         intake.stopper.setPosition(IntakeBiobuzz.STOPPER_BLOCAT);
 
@@ -137,9 +117,6 @@ public class teleopBioBuzzRed extends LinearOpMode {
                 updateShooterFromPose();
             }
 
-            if (gamepad1.triangleWasPressed()) toggleTurelaKiTest();
-            if (gamepad1.optionsWasPressed()) turela.rezero(); // pozitia de acum = 0 (turela exact in fata)
-            if (gamepad1.dpadDownWasPressed()) zeroCuHbe();    // refa zero-ul cu HBE
             if (gamepad1.shareWasPressed()) turela.nextSursa();
             updateVision(false);
             turela.update(currentPose());
@@ -147,11 +124,7 @@ public class teleopBioBuzzRed extends LinearOpMode {
             shooter.update();
             shooter.write();
             telemetry.addLine("=== INIT LOOP (RED) ===");
-            addZeroTelemetry();
-            telemetry.addLine("TEST TURELA: impinge turela 5-10 deg cu mana, da-i drumul, citeste 'Eroare la oprire'.");
-            telemetry.addData("TRIANGLE = integrator kI", turelaKiTest
-                    ? String.format("ON (kI=%.2f, I_MAX=%.2f)", TEST_TURELA_KI, TEST_TURELA_I_MAX) : "OFF");
-            turela.addTelemetry(telemetry, currentPose());
+            turela.addTelemetry(telemetry);
             hiveVision.addTelemetry(telemetry);
             telemetry.update();
         }
@@ -200,13 +173,9 @@ public class teleopBioBuzzRed extends LinearOpMode {
             if (gamepad1.dpadRightWasPressed()) turela.trimRight();
             if (gamepad1.dpadUpWasPressed())    turela.resetTrim();
 
-            if (gamepad1.optionsWasPressed()) turela.rezero();
-
             if (gamepad1.shareWasPressed()) turela.nextSursa();
 
-            if (gamepad1.triangleWasPressed()) toggleTurelaKiTest();
-
-            if (gamepad1.dpadDownWasPressed())  zeroCuHbe(); // 0 corectat cu HBE, CROSS reia tracking-ul
+            if (gamepad1.dpadDownWasPressed())  turela.returnToZero(); // CROSS reia tracking-ul
 
             if (localization != null) updateShooterFromPose();
             updateVision(driveToPolen != null && driveToPolen.isActiv());
@@ -316,7 +285,6 @@ public class teleopBioBuzzRed extends LinearOpMode {
 
             // --- Telemetrie ---
             telemetry.addLine("=== TELEOP RED ===");
-            telemetry.addData("TRIANGLE = integrator kI (test)", turelaKiTest ? "ON" : "OFF");
             telemetry.addData("Shooter ON / dynPower", shooter.on + " / " + useDynamicPower);
             telemetry.addData("ANGLE_ADJUST", ANGLE_ADJUST);
             telemetry.addData("TargetRPM (raw / filt)", "%.0f / %.0f", calcRPM.getRPMRaw(), calcRPM.getRPM());
@@ -332,8 +300,7 @@ public class teleopBioBuzzRed extends LinearOpMode {
                 telemetry.addLine("!!! OVERRIDE URGENTA: " + (emergOuttake ? "OUTTAKE" : "INTAKE") + " !!!");
             }
             telemetry.addData("Transfer A filtrat", "%.2f (plin: %b)", intake.getTransferFilteredAmps(), transferFull);
-            addZeroTelemetry();
-            turela.addTelemetry(telemetry, currentPose());
+            turela.addTelemetry(telemetry);
             if (localization != null && localization.getPose() != null) {
                 Pose p = localization.getPose();
                 telemetry.addData("Pozitie custom X / Y", "%.1f / %.1f", p.x(), p.y());
@@ -352,7 +319,6 @@ public class teleopBioBuzzRed extends LinearOpMode {
                         driveToPolen.getForward(), driveToPolen.getStrafe(), driveToPolen.getTurn());
                 llBB.telemetrie();
             }
-            telemetry.addData("SHARE = sursa tinta turela", turelaIncremental.SURSA);
             hiveVision.addTelemetry(telemetry);
             telemetry.update();
         }
@@ -388,40 +354,6 @@ public class teleopBioBuzzRed extends LinearOpMode {
         if (!lt) emergOuttake = false;
         if (emergOuttake) ltTaps = 0;
         ltPrev = lt;
-    }
-
-    private void zeroCuHbe() {
-        if (hbe == null || !hbeBiobuzz.isCalibrated()) {
-            zeroHbeRezultat = (hbe == null ? "HBE lipsa" : "HBE necalibrat") + ": 0 = pozitia de la init / OPTIONS";
-            turela.returnToZero();
-            return;
-        }
-        double raw = hbe.readAveragedRawDeg(10);                             // grade HBE din fabrica, 0..360
-        double rel = hbeBiobuzz.wrap180(raw - hbeBiobuzz.ZERO_OFFSET_DEG);   // grade HBE de la 0-ul calibrat
-        double perioada = 360.0 / TurelaBioBuzz.HBE_RAPORT;                  // ~61.7 grade de turela
-        double hbeDeg = TurelaBioBuzz.ENCODER_DIR * rel / TurelaBioBuzz.HBE_RAPORT; // -30.9..30.9
-        double estimat = turela.angleDeg;                                    // din encoderul motorului
-        double k = Math.round((estimat - hbeDeg) / perioada);
-        double real = hbeDeg + k * perioada;
-        turela.setCurrentAngle(real);
-        turela.returnToZero();
-        zeroHbeRezultat = String.format("OK: unghi %.1f -> %.1f deg (corectie %.1f), apoi la 0",
-                estimat, real, real - estimat);
-    }
-
-    private void addZeroTelemetry() {
-        telemetry.addData("Zero HBE (DPAD DOWN)", zeroHbeRezultat);
-    }
-
-    private void toggleTurelaKiTest() {
-        turelaKiTest = !turelaKiTest;
-        if (turelaKiTest) {
-            turelaIncremental.kI = TEST_TURELA_KI;
-            turelaIncremental.I_MAX = TEST_TURELA_I_MAX;
-        } else {
-            turelaIncremental.kI = turelaKiOriginal;
-            turelaIncremental.I_MAX = turelaIMaxOriginal;
-        }
     }
 
     private void updateVision(boolean polenActiv) {

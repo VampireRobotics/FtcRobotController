@@ -42,9 +42,5 @@ public class Tuning {
     /** 6. Teste: Localization, Odometry, Driving, Pose, Hold, Line, Curve, Interpolation. */
     @Tuner
     public static Procedure tests() {
-        return new Tests(
-                h -> new Mecanum(h, Constants.drivetrainConfig),
-                h -> new PinpointLocalizer(h, Constants.localizerConfig),
-                () -> new Foresight(Constants.foresightConfig));
-    }
-}
+        return new Tests(hardwareMap -> new Mecanum(hardwareMap, Constants.drivetrainConfig), (hardwareMap -> new PinpointLocalizer(hardwareMap, Constants.localizerConfig)), () -> new Foresight(Constants.foresightConfig));
+    }}

@@ -62,6 +62,9 @@ public class  IntakeBiobuzz {
     public static long TRANSFER_INRUSH_MS = 350;
     public static double TRANSFER_HYST_AMPS = 0.5;
     public static double TRANSFER_EMA_ALPHA = 0.35;
+
+    public static double RPM_TRANSFER_SHOOT = 2000;
+    public static double RPM_INTAKE_SHOOT = 1250;
     private final IntakeCurrentDetector transferDetector = new IntakeCurrentDetector();
 
     FtcDashboard dashboard;
@@ -179,8 +182,8 @@ public class  IntakeBiobuzz {
     }
 
     public void shoot() {
-        setTransferRPM(1600);//6000//2200//1900
-        setIntakeRPM(800);//6000//825
+        setTransferRPM(RPM_TRANSFER_SHOOT);//6000//2200//1900
+        setIntakeRPM(RPM_INTAKE_SHOOT);//6000//825
         stopper.setPosition(STOPPER_DESCHIS);
         pinionLeft.setPosition(0.35);
         pinionRight.setPosition(0.35);

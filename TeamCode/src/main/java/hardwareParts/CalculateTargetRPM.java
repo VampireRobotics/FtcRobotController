@@ -23,7 +23,7 @@ public class CalculateTargetRPM {
             24, 36, 48, 60, 72, 84, 96, 108, 120
     };
 
-    public static double[] rpm = {3300, 3315, 3365, 3455, 3495, 3600, 3700, 3800
+    public static double[] rpm = {3090, 3400, 3650, 3700, 3750, 3800, 3700, 3700, 3700
     } ;//3300, 3400, 3500, 3600, 3700, 3800, 3900, 4000, 4200
 
     private static final double G_IN_S2 = 386.09;
@@ -163,7 +163,8 @@ public class CalculateTargetRPM {
     private double lookupInterpolated(double d) {
         // clamp la capete
         if (d <= distIn[0]) return rpm[0];
-        int last = distIn.length - 1;
+        // tabelele pot avea lungimi diferite: se folosesc doar perechile complete
+        int last = Math.min(distIn.length, rpm.length) - 1;
         if (d >= distIn[last]) return rpm[last];
 
         // cauta intervalul

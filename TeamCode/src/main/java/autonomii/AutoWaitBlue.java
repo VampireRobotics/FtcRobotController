@@ -16,6 +16,7 @@ import hardwareParts.CalculateTargetRPM;
 import hardwareParts.IntakeBiobuzz;
 import hardwareParts.Sasiu;
 import hardwareParts.ShooterPSVBlue;
+import hardwareParts.TurelaDouaServo;
 import localization.PedroLocalization;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
@@ -32,6 +33,7 @@ public class AutoWaitBlue extends OpMode {
     public IntakeBiobuzz intake;
     public ShooterPSVBlue shooter;
     public CalculateTargetRPM calcRpm;
+    public TurelaDouaServo turela;
     private PedroLocalization localization;
 
     public Sasiu sasiu;
@@ -121,6 +123,7 @@ public class AutoWaitBlue extends OpMode {
         if (p == null) return;
         shooter.updateFromPose(FieldCoords.clampX(p.x()), FieldCoords.clampY(p.y()),
                 Math.toDegrees(p.heading()), true);
+        turela.setTarget(calcRpm.getTargetX(), calcRpm.getTargetY());
     }
 
     public void setPathState(PathState newState) {
@@ -147,6 +150,7 @@ public class AutoWaitBlue extends OpMode {
             case SPIN_UP: {
                 if (!stateEntered) {
                     shooter.on();
+                    turela.startTracking();
                     shooter.enableAutoAngle(true);
                     stateEntered = true;
                 }
@@ -180,6 +184,7 @@ public class AutoWaitBlue extends OpMode {
             case COOL_DOWN_SHOOTER:
                 if (pathTimer.seconds() > AFTER_BURST_S) {
                     shooter.off();
+                    turela.returnToZero();
                     setPathState(PathState.INTERMEDIAR);
                 }
                 break;
@@ -231,13 +236,16 @@ public class AutoWaitBlue extends OpMode {
 
         shooter.init(); // oprit pana ajungem la pozitia de tragere
 
+        turela = new TurelaDouaServo(hardwareMap);
+        turela.init(); // turela merge pe zero (cu fata spre spatele robotului)
+
         buildPaths();
 
         stateEntered = false;
         arrivedAtShoot = false;
         savedPoseToShared = false;
 
-        telemetry.addLine("Auto init OK (fara turela, RPM din odometrie)");
+        telemetry.addLine("Auto init OK (turela + RPM din odometrie)");
         telemetry.update();
     }
 
@@ -257,6 +265,8 @@ public class AutoWaitBlue extends OpMode {
 
         statePathUpdate();
 
+        turela.update(localization.getPose());
+
         shooter.read();
         shooter.update();
         shooter.write();
@@ -272,6 +282,8 @@ public class AutoWaitBlue extends OpMode {
         telemetry.addData("heading(deg)", "%.2f", Math.toDegrees(p.heading()));
 
         telemetry.addData("calcDist", "%.2f", calcRpm.getDistance());
+
+        turela.addTelemetry(telemetry);
 
         telemetry.addData("path time", "%.2f", pathTimer.seconds());
         telemetry.update();

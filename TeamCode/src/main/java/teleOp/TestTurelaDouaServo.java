@@ -10,7 +10,7 @@ import com.qualcomm.robotcore.util.Range;
 
 /**
  * Test pentru turela 360 pe doua servouri (servoTurela1 + servoTurela2, aceeasi pozitie la ambele).
- * Unghiurile sunt fata de zero: -180 .. +180 grade.
+ * Unghiurile sunt fata de zero (servo 0.0, cu fata spre spatele robotului): 0 .. 360 grade, intr-un singur sens.
  * ATENTIE: la INIT turela merge pe zero.
  *
  * Gamepad 1 (PlayStation):
@@ -25,18 +25,18 @@ import com.qualcomm.robotcore.util.Range;
 public class TestTurelaDouaServo extends LinearOpMode {
 
     /** Pozitia servo la care turela e pe zero. */
-    public static double POZ_ZERO = 0.5;
+    public static double POZ_ZERO = 0.0;
     /** Cate grade face TURELA cand servoul merge de la 0 la 1. De masurat pe robot! */
     public static double GRADE_CURSA = 360.0;
 
-    public static double UNGHI_PATRAT = -90.0;
-    public static double UNGHI_CERC = 90.0;
-    public static double UNGHI_TRIUNGHI = 180.0;
-    public static double UNGHI_SUS = -180.0;
+    public static double UNGHI_PATRAT = 90.0;
+    public static double UNGHI_CERC = 180.0;
+    public static double UNGHI_TRIUNGHI = 270.0;
+    public static double UNGHI_SUS = 360.0;
 
     /** Limite software, in grade. */
-    public static double UNGHI_MIN = -180.0;
-    public static double UNGHI_MAX = 180.0;
+    public static double UNGHI_MIN = 0.0;
+    public static double UNGHI_MAX = 360.0;
 
     public static double PAS_FIN = 2.0;
     public static double PAS_MARE = 15.0;

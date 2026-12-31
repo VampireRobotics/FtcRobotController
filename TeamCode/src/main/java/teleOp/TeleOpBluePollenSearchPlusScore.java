@@ -10,18 +10,17 @@ import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
-import hardwareParts.CalculateTargetPower;
 import hardwareParts.CalculateTargetRPM;
 import hardwareParts.IntakeBiobuzz;
 import hardwareParts.Sasiu;
 import hardwareParts.ShooterPSV;
-import hardwareParts.TurelaServo;
 import hardwareParts.PolenDetector;
 import hardwareParts.PolenSource;
 import hardwareParts.limelightBB;
-import hardwareParts.TurelaBioBuzz;
+import hardwareParts.TurelaDouaServo;
 import localization.PedroLocalization;
 import org.firstinspires.ftc.teamcode.pedro.Constants;
+import util.FieldCoords;
 
 import com.qualcomm.hardware.limelightvision.Limelight3A;
 @Disabled
@@ -34,11 +33,8 @@ public class TeleOpBluePollenSearchPlusScore extends LinearOpMode {
     public IntakeBiobuzz intake;
     public ShooterPSV shooter;
 
-    public TurelaBioBuzz turela;
-    public TurelaServo turelaLL;
-    public TurelaServo turelatest;
+    public TurelaDouaServo turela;
 
-    public CalculateTargetPower calcPower;   // pentru turelă
     public CalculateTargetRPM calcRPM;       // pentru shooter
     private boolean useDynamicPower = false;
 
@@ -56,11 +52,6 @@ public class TeleOpBluePollenSearchPlusScore extends LinearOpMode {
     static final long SHOT_PERIOD_MS = 50;
     static final long FIRST_SHOT_DELAY_MS = 100;
 
-    private boolean useLimelightTurret = false;
-    private boolean limelightStarted = false;
-
-    private boolean prevLeftStickBtn = false;
-
     private PolenSource llBB;
     // true = detector neuronal (PolenDetector), false = pipeline color (limelightBB)
     public static boolean USE_NEURAL_DETECTOR = false;
@@ -73,14 +64,11 @@ public class TeleOpBluePollenSearchPlusScore extends LinearOpMode {
         sasiu    = new Sasiu(hardwareMap, telemetry);
         intake   = new IntakeBiobuzz(hardwareMap, telemetry);
 
-        calcPower = new CalculateTargetPower();
         calcRPM   = new CalculateTargetRPM();
         shooter   = new ShooterPSV(hardwareMap, telemetry, calcRPM);
 
 
-        turela   = new TurelaBioBuzz(hardwareMap);
-        //turelaLL = new TurelaServo(hardwareMap, telemetry);
-        //turelatest = new TurelaServo(hardwareMap, telemetry);
+        turela   = new TurelaDouaServo(hardwareMap);
 
 
         // ===== Limelight pose =====
@@ -115,31 +103,23 @@ public class TeleOpBluePollenSearchPlusScore extends LinearOpMode {
 
 
 
-        // Turela TREBUIE sa fie drept in fata la init: pozitia de acum devine 0 si e tinuta cu PIDF
-        turela.init();
-
-        turelaLL.init();
-        //turelaLL.initBlue();
-        //turelaLL.aimActive = false;
-
-        turelatest.init();
+        turela.init(); // turela merge pe zero (cu fata spre spatele robotului)
 
         shooter.init();
 
-        turela.setTarget(TARGET_X, TARGET_Y);
+        // opmode-ul lucreaza in sistemul vechi (stanga jos), turela in FieldCoords
+        turela.setTarget(FieldCoords.xDinStangaJos(TARGET_X), FieldCoords.yDinStangaJos(TARGET_Y));
 
         // ===== INIT LOOP =====
         while (!isStarted() && !isStopRequested()) {
 
             if (localization != null) localization.update();
 
-            if (useLimelightTurret) turelaLL.loop();
-            // turela cu motor ruleaza mereu (in modul Limelight sta in HOLD, tinuta de PIDF)
-            turela.update(currentPose());
+            turela.update(turelaPose());
 
-            if (!useLimelightTurret) updateCalcRPMFromPose();
+            updateCalcRPMFromPose();
 
-            if (!useLimelightTurret && useDynamicPower) {
+            if (useDynamicPower) {
                 shooter.setTargetRPM(calcRPM.getRPM());
             }
 
@@ -158,14 +138,9 @@ public class TeleOpBluePollenSearchPlusScore extends LinearOpMode {
         shooter.off();
         shooter.setTargetRPM(0.0);
 
-        useLimelightTurret = false;
-        limelightStarted = false;
         useDynamicPower = false;
 
         turela.stopTracking();
-        //turelaLL.aimActive = false;
-
-        prevLeftStickBtn = gamepad1.left_stick_button;
 
         // ===== MAIN LOOP =====
         while (opModeIsActive()) {
@@ -181,9 +156,6 @@ public class TeleOpBluePollenSearchPlusScore extends LinearOpMode {
 
             // CROSS = START shooter + ODO turret + dynamic power ON
             if (gamepad1.crossWasPressed()) {
-                useLimelightTurret = false;
-                //turelaLL.aimActive = false;
-
                 turela.startTracking();
                 useDynamicPower = true;
 
@@ -194,8 +166,6 @@ public class TeleOpBluePollenSearchPlusScore extends LinearOpMode {
 
             // CIRCLE = pose reset
             if (gamepad1.circleWasPressed()) {
-                useLimelightTurret = false;
-                //turelaLL.aimActive = false;
 //Andrei suge
                 Pose circlePose = new Pose(17.121495327102803, 65, Math.toRadians(180));//67.4392523364486
 
@@ -204,32 +174,6 @@ public class TeleOpBluePollenSearchPlusScore extends LinearOpMode {
                 } else if (follower != null) {
                     follower.setPose(circlePose);
                     follower.setPose(circlePose);
-                }
-            }
-
-            // Toggle limelight turret with left stick button edge
-            boolean leftStickNow = gamepad1.left_stick_button;
-            boolean leftStickEdge = leftStickNow && !prevLeftStickBtn;
-            prevLeftStickBtn = leftStickNow;
-
-            if (leftStickEdge) {
-                useLimelightTurret = !useLimelightTurret;
-
-                if (useLimelightTurret) {
-                    turela.stopTracking();
-                    useDynamicPower = false;
-
-                    if (!limelightStarted) {
-                        //turelaLL.start();
-                        limelightStarted = true;
-                    }
-                    //turelaLL.enableSearch();
-                    //turelaLL.aimActive = true;
-                } else {
-                    //turelaLL.aimActive = false;
-                    turelaLL.init();
-
-                    turela.startTracking();
                 }
             }
 
@@ -252,23 +196,17 @@ public class TeleOpBluePollenSearchPlusScore extends LinearOpMode {
 
             // DPAD DOWN = EMERGENCY turret fix
             if (gamepad1.dpadDownWasPressed()) {
-                useLimelightTurret = false;
-                //turelaLL.aimActive = false;
-                turelaLL.init();
-
                 turela.returnToZero();
             }
 
             // ===== TURELA FIRST (updates calcRpm) =====
-            if (useLimelightTurret) turelaLL.loop();
-            // turela cu motor ruleaza mereu (in modul Limelight sta in HOLD, tinuta de PIDF)
-            turela.update(currentPose());
+            turela.update(turelaPose());
 
             // updateaza calcRPM cu pose-ul curent
-            if (!useLimelightTurret) updateCalcRPMFromPose();
+            updateCalcRPMFromPose();
 
             // dynamic shooter RPM before PSV control
-            if (!useLimelightTurret && useDynamicPower) {
+            if (useDynamicPower) {
                 shooter.setTargetRPM(calcRPM.getRPM());
             }
 
@@ -319,10 +257,6 @@ public class TeleOpBluePollenSearchPlusScore extends LinearOpMode {
             else if (polenActiv && driveToPolen.vreaIntake()) intake.setIntakeRPM(PolenSearchDrive.INTAKE_RPM);
             else intake.stop();
 
-            //if (gamepad1.optionsWasPressed()) turelatest.unghiMax();
-            //if (gamepad1.shareWasPressed())   turelatest.unghiMin();
-
-
             // ===== BURST SHOOTING =====
             if (gamepad1.rightBumperWasPressed()) {
                 shooter.beginShootingBurst();
@@ -352,8 +286,6 @@ public class TeleOpBluePollenSearchPlusScore extends LinearOpMode {
             // ===== TELEMETRY =====
             telemetry.addLine("=== TELEOP BLUE POLLEN SEARCH + SCORE ===");
             telemetry.addData("angle_adjust", ANGLE_ADJUST);
-            telemetry.addData("useLimelightTurret", useLimelightTurret);
-            telemetry.addData("limelightStarted", limelightStarted);
             telemetry.addData("useDynamicPower", useDynamicPower);
             telemetry.addData("PolenSearchDrive", polenActiv);
             if (polenActiv) {
@@ -366,7 +298,7 @@ public class TeleOpBluePollenSearchPlusScore extends LinearOpMode {
                 llBB.telemetrie();
             }
 
-            telemetry.addData("Turela stare", turela.getStare());
+            turela.addTelemetry(telemetry);
 
             telemetry.addData("Dist(in)", "%.2f", calcRPM.getDistance());
             telemetry.addData("TargetRPM(raw)", "%.0f", calcRPM.getRPMRaw());
@@ -389,16 +321,20 @@ public class TeleOpBluePollenSearchPlusScore extends LinearOpMode {
         return localization != null ? localization.getPose() : null;
     }
 
+    /** Pozitia robotului in FieldCoords, pentru turela. */
+    private Pose turelaPose() {
+        Pose p = currentPose();
+        return p == null ? null : FieldCoords.dinStangaJos(p.x(), p.y(), p.heading());
+    }
+
     /** Ce facea turelaodometrieNew.loop() pentru calcRPM: punctul de iesire al shooterului + tinta. */
     private void updateCalcRPMFromPose() {
         Pose p = currentPose();
         if (p == null) return;
-        double h = TurelaBioBuzz.wrap360(Math.toDegrees(p.heading()));
+        double h = Math.toDegrees(p.heading());
         double sx = CalculateTargetRPM.shooterX(p.x(), p.y(), h);
         double sy = CalculateTargetRPM.shooterY(p.x(), p.y(), h);
         calcRPM.updateFromTurela(sx, sy, h);
         calcRPM.updateTarget(TARGET_X, TARGET_Y);
-        calcPower.updateFromTurela(sx, sy, h);
-        calcPower.updateTarget(TARGET_X, TARGET_Y);
     }
 }
